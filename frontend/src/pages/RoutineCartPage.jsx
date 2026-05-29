@@ -1,0 +1,401 @@
+// frontend/src/pages/RoutineCartPage.jsx
+
+import React, { useContext, useEffect, useState } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import axios from 'axios';
+import { CartContext } from '../context/CartContext';
+
+const RoutineCartPage = () => {
+  const { routineName } = useParams();
+  const decodedRoutineName = decodeURIComponent(routineName);
+  const navigate = useNavigate();
+
+  const {
+    cartItems,
+    selectedItems,
+    routinesList,
+    setActiveRoutine,
+    toggleItemSelection,
+    addToRoutine,
+    removeFromContext,
+    deleteRoutine,
+    checkoutEntireRoutine,
+    discardSelectedProducts
+  } = useContext(CartContext);
+
+  const [mounted, setMounted] = useState(false);
+
+  // LOCAL MODAL EDITOR STATES
+  const [editingItem, setEditingItem] = useState(null);
+  const [editorProductData, setEditorProductData] = useState(null);
+  const [editorVariant, setEditorVariant] = useState('');
+  const [editorQty, setEditorQty] = useState(1);
+  const [editorRoutineTarget, setEditorRoutineTarget] = useState(decodedRoutineName);
+  const [modalLoading, setModalLoading] = useState(false);
+
+  // GLOBAL WORKSPACE SETTER: Securely locks the active background workspace frame
+  useEffect(() => {
+    setActiveRoutine(decodedRoutineName);
+    setMounted(true);
+
+    return () => {
+      setActiveRoutine(null);
+    };
+  }, [decodedRoutineName, setActiveRoutine]);
+
+  // Isolate custom routine entries belonging strictly to this saved collection context
+  const targetRoutineItems = cartItems.filter((item) => item.routineName === decodedRoutineName);
+
+  const updateQtyHandler = (item, action) => {
+    const newQty = action === 'increment' ? item.qty + 1 : item.qty - 1;
+    if (newQty < 1) return;
+    if (newQty > item.countInStock)
+      return alert('Sorry, maximum available stock reached.');
+
+    const mockProductRef = {
+      _id: item.product,
+      name: item.name,
+      image: item.image,
+      variants: [
+        {
+          name: item.variantName,
+          price: item.price,
+          countInStock: item.countInStock,
+        },
+      ],
+    };
+
+    addToRoutine(mockProductRef, item.variantName, newQty, decodedRoutineName);
+  };
+
+  const handleRemoveProductFromThisRoutineOnly = (item) => {
+    removeFromContext(item.product, item.variantName, decodedRoutineName);
+  };
+
+  const handleDeleteEntireRoutineBucket = () => {
+    if (window.confirm(`Are you absolutely sure you want to delete the entire "${decodedRoutineName}" routine group? This will not alter your normal shopping cart rows.`)) {
+      deleteRoutine(decodedRoutineName);
+      navigate('/browse');
+    }
+  };
+
+  // BUG 1 ENGINE INVOCATION: Appends items cleanly without replacing standard cart states
+  const handleCheckoutEntireRoutine = () => {
+    if (targetRoutineItems.length === 0) return;
+
+    checkoutEntireRoutine(decodedRoutineName);
+
+    alert(`Successfully appended all items from "${decodedRoutineName}" into your standard shopping cart! Preserving existing items.`);
+    setActiveRoutine(null); 
+    navigate('/cart');
+  };
+
+  // IN-PLACE ADVANCED EDITOR HOOK
+  const handleOpenInlineEditor = async (item) => {
+    setEditingItem(item);
+    setEditorVariant(item.variantName);
+    setEditorQty(item.qty);
+    setEditorRoutineTarget(decodedRoutineName);
+    try {
+      setModalLoading(true);
+      const { data } = await axios.get(`/api/products/${item.product}`);
+      setEditorProductData(data);
+      setModalLoading(false);
+    } catch (err) {
+      console.error(err.message);
+      setModalLoading(false);
+    }
+  };
+
+  const handleSaveInlineEditorChanges = (e) => {
+    e.preventDefault();
+    if (!editorProductData) return;
+
+    const chosenVariant = editorProductData.variants.find(v => v.name === editorVariant);
+    if (!chosenVariant) return;
+
+    // 1. Wipe previous combination to prevent footprint fragmentation anomalies
+    removeFromContext(editingItem.product, editingItem.variantName, decodedRoutineName);
+
+    // 2. Insert new composite trace cleanly into destination array targets
+    addToRoutine(
+      { _id: editorProductData._id, name: editorProductData.name, image: editorProductData.image, variants: editorProductData.variants },
+      editorVariant,
+      editorQty,
+      editorRoutineTarget
+    );
+
+    alert('In-place routine parameter adjustment saved successfully.');
+    setEditingItem(null);
+    setEditorProductData(null);
+  };
+
+  return (
+    <div className={`max-w-[1200px] mx-auto py-8 font-sans text-gray-800 transition-all duration-500 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
+      
+      {/* Animation Styles */}
+      <style>{`
+        @keyframes slideInRow {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-routine-row {
+          animation: slideInRow 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+      `}</style>
+
+      {/* HEADER CONTROLS SECTION */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-gray-200 pb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-xl">📁</span>
+            <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">
+              Routine Workspace: {decodedRoutineName}
+            </h1>
+          </div>
+          <p className="text-xs text-gray-500 font-semibold mt-0.5">
+            Managing independent product arrays stored exclusively inside this organizational template list.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleDeleteEntireRoutineBucket}
+          className="text-xs font-bold uppercase tracking-wider text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-4 py-2 rounded-lg transition-colors active:scale-95"
+        >
+          💥 Delete Routine Group
+        </button>
+      </div>
+
+      {/* CRITICAL ARCHITECTURE USER NOTICE BANNER */}
+      {targetRoutineItems.length > 0 && (
+        <div className="mb-6 bg-blue-50 border border-blue-300 rounded-xl p-4 flex items-center gap-3 text-xs text-blue-900 font-bold shadow-2xs">
+          <span className="text-lg">💡</span>
+          <div>
+            <p className="uppercase tracking-wide text-blue-9alive font-extrabold">Workflow Workspace Notice</p>
+            <p className="text-blue-700 font-semibold mt-0.5">
+              The products listed below will be **appended and merged** with your existing selected products on the main shopping cart page when checking out. Your regular cart items will not be overwritten or replaced.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* EMPTY STRUCTURAL GRID FALLBACK */}
+      {targetRoutineItems.length === 0 ? (
+        <div className="text-center py-16 bg-white border border-dashed border-gray-300 rounded-2xl max-w-2xl mx-auto p-6 shadow-xs animate-routine-row">
+          <span className="text-5xl block mb-4">📦</span>
+          <h2 className="text-gray-800 text-sm font-bold uppercase tracking-wider mb-1">
+            No products inside this routine
+          </h2>
+          <p className="text-xs text-gray-400 max-w-sm mx-auto font-medium">
+            This custom routine collection is completely initialized but empty. Use the gateway button below to route into the catalog with this routine workspace enabled.
+          </p>
+          <Link
+            to="/browse"
+            className="inline-block mt-6 bg-emerald-600 hover:bg-emerald-700 text-white text-xs uppercase tracking-widest px-6 py-2.5 rounded-lg font-bold transition-all hover:scale-105 active:scale-95 shadow-2xs"
+          >
+            Browse Products
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* ITEMS GRID MANAGER */}
+          <div className="space-y-3">
+            {targetRoutineItems.map((item, index) => {
+              const itemKey = `${item.product}-${item.variantName}-${decodedRoutineName}`;
+              const isSelected = selectedItems.includes(itemKey);
+
+              return (
+                <div
+                  key={itemKey}
+                  style={{ animationDelay: `${index * 50}ms` }}
+                  className="bg-white border border-gray-300 rounded-xl p-4 flex flex-col lg:flex-row gap-4 items-center justify-between shadow-xs animate-routine-row hover:shadow-md transition-all duration-300"
+                >
+                  {/* CHECKBOX AND IMAGE SUMMARY */}
+                  <div className="flex items-center gap-4 w-full lg:w-auto lg:flex-1">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleItemSelection(item.product, item.variantName, decodedRoutineName)}
+                      className="w-4 h-4 rounded border-gray-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    />
+
+                    <div className="w-14 h-16 flex-shrink-0 bg-gray-50 border border-gray-100 flex items-center justify-center p-1 rounded-lg">
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+
+                    <div className="truncate max-w-[180px]">
+                      <h3 className="text-gray-900 text-sm font-bold truncate">
+                        {item.name}
+                      </h3>
+                    </div>
+                  </div>
+
+                  {/* DECOUPLED VARIANT RENDER BOX */}
+                  <div className="w-full lg:w-auto lg:flex-1 flex justify-start lg:justify-center">
+                    <span className="text-[11px] bg-gray-100 text-gray-700 px-2.5 py-1 rounded font-bold uppercase tracking-wider border border-gray-200">
+                      Variant: {item.variantName}
+                    </span>
+                  </div>
+
+                  {/* FIXED UNIT VALUE COST */}
+                  <div className="w-full lg:w-auto lg:flex-1 flex justify-start lg:justify-center items-center text-sm">
+                    <span className="font-extrabold text-gray-900">₹{item.price}</span>
+                  </div>
+
+                  {/* ACTION CONTROLS HUB */}
+                  <div className="w-full lg:w-auto flex flex-wrap gap-2 justify-start lg:justify-center lg:flex-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInlineEditor(item)}
+                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-gray-300 text-gray-700 bg-white hover:border-gray-900 transition-colors shadow-3xs"
+                    >
+                      🔍 Advanced Product Editor
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveProductFromThisRoutineOnly(item)}
+                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-red-200 text-red-500 bg-red-50 hover:bg-red-100 transition-colors shadow-3xs"
+                    >
+                      ❌ Remove From Routine
+                    </button>
+                  </div>
+
+                  {/* DETACHED QUANTITY ADJUSTMENT FLAPS */}
+                  <div className="w-full lg:w-auto flex items-center justify-end lg:justify-center gap-2 lg:flex-1">
+                    <button
+                      type="button"
+                      onClick={() => updateQtyHandler(item, 'decrement')}
+                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90"
+                    >
+                      -
+                    </button>
+
+                    <span className="font-bold text-sm w-6 text-center text-gray-900">
+                      {item.qty}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => updateQtyHandler(item, 'increment')}
+                      disabled={item.qty >= item.countInStock}
+                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 disabled:bg-gray-200"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* LOWER RUNTIME MANIPULATION ACTION ROWS */}
+          <div className="flex flex-col items-center gap-4 mt-8 pt-6 border-t border-gray-200">
+            <div className="flex flex-wrap justify-center gap-3">
+              <Link
+                to="/browse"
+                className="text-gray-700 bg-white hover:bg-gray-50 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg border border-gray-300 font-bold transition-all"
+              >
+                + Add More to This List
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => discardSelectedProducts(decodedRoutineName)}
+                disabled={selectedItems.length === 0}
+                className="text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold transition-all disabled:opacity-40"
+              >
+                Discard Checked Items
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCheckoutEntireRoutine}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] uppercase tracking-wider px-6 py-2.5 rounded-lg font-bold transition-all active:scale-95 shadow-2xs"
+              >
+                ⚡ Checkout Full Routine
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* IN-PLACE INTERACTIVE MODAL CANVAS PORTAL */}
+      {editingItem && createPortal(
+        <div 
+          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999999, backdropFilter: 'blur(1px)' }}
+          onClick={() => { setEditingItem(null); setEditorProductData(null); }}
+          className="p-4"
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="bg-gray-900 text-white rounded-2xl border border-gray-800 w-full max-w-md p-6 shadow-2xl space-y-4 text-left"
+          >
+            <div>
+              <span className="bg-amber-400 text-gray-900 font-black uppercase text-[9px] tracking-widest px-2 py-0.5 rounded">Advanced Product Editor</span>
+              <h3 className="text-sm font-bold text-white mt-1.5 uppercase tracking-tight">Editing: {editingItem.name}</h3>
+            </div>
+
+            {modalLoading ? (
+              <p className="text-xs text-gray-400 animate-pulse py-4 font-bold text-center">Loading parameters from catalog streams...</p>
+            ) : editorProductData ? (
+              <form onSubmit={handleSaveInlineEditorChanges} className="space-y-4">
+                
+                <div className="space-y-1">
+                  <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Select Variant Size</label>
+                  <select
+                    value={editorVariant}
+                    onChange={(e) => setEditorVariant(e.target.value)}
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg p-2.5 text-xs text-white outline-none cursor-pointer font-semibold"
+                  >
+                    {editorProductData.variants?.map(v => (
+                      <option key={v.name} value={v.name}>{v.name} — (₹{v.price})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Quantity Adjustments</label>
+                  <div className="flex items-center bg-gray-800 border border-gray-700 rounded-lg overflow-hidden h-9">
+                    <button type="button" onClick={() => setEditorQty(Math.max(1, editorQty - 1))} className="w-12 text-white font-black hover:bg-gray-700 h-full">-</button>
+                    <span className="flex-grow text-center text-xs font-bold">{editorQty}</span>
+                    <button type="button" onClick={() => setEditorQty(editorQty + 1)} className="w-12 text-white font-black hover:bg-gray-700 h-full">+</button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Reallocate to Routine Group</label>
+                  <select
+                    value={editorRoutineTarget}
+                    onChange={(e) => setEditorRoutineTarget(e.target.value)}
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg p-2.5 text-xs text-white outline-none cursor-pointer font-semibold"
+                  >
+                    {routinesList.map(name => (
+                      <option key={name} value={name}>📁 {name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="pt-2 flex justify-end gap-2 text-[10px] uppercase font-bold tracking-wider">
+                  <button type="button" onClick={() => { setEditingItem(null); setEditorProductData(null); }} className="bg-transparent text-gray-400 hover:text-white px-4 py-2">Cancel</button>
+                  <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow-sm">Save Internal Link</button>
+                </div>
+
+              </form>
+            ) : null}
+          </div>
+        </div>,
+        document.body
+      )}
+
+    </div>
+  );
+};
+
+export default RoutineCartPage;
