@@ -25,6 +25,7 @@ const RoutineCartPage = () => {
   } = useContext(CartContext);
 
   const [mounted, setMounted] = useState(false);
+  const [liveInventoryState, setLiveInventoryState] = useState([]);
 
   // LOCAL MODAL EDITOR STATES
   const [editingItem, setEditingItem] = useState(null);
@@ -34,13 +35,26 @@ const RoutineCartPage = () => {
   const [editorRoutineTarget, setEditorRoutineTarget] = useState(decodedRoutineName);
   const [modalLoading, setModalLoading] = useState(false);
 
-  // GLOBAL WORKSPACE SETTER: Securely locks the active background workspace frame
+  // AUTOMATED STOCK RESYNC REFRESH LOOP: Protects multi-user baseline overrides continuously
   useEffect(() => {
     setActiveRoutine(decodedRoutineName);
     setMounted(true);
 
+    const pullLiveConcurrencyCatalog = async () => {
+      try {
+        const { data } = await axios.get('/api/products');
+        setLiveInventoryState(data);
+      } catch (err) {
+        console.error('Real-time database sync polling malfunctioned:', err.message);
+      }
+    };
+
+    pullLiveConcurrencyCatalog();
+    const livePollingTimer = setInterval(pullLiveConcurrencyCatalog, 5500);
+
     return () => {
       setActiveRoutine(null);
+      clearInterval(livePollingTimer);
     };
   }, [decodedRoutineName, setActiveRoutine]);
 
@@ -48,10 +62,22 @@ const RoutineCartPage = () => {
   const targetRoutineItems = cartItems.filter((item) => item.routineName === decodedRoutineName);
 
   const updateQtyHandler = (item, action) => {
-    const newQty = action === 'increment' ? item.qty + 1 : item.qty - 1;
+    const change = action === 'increment' ? 1 : -1;
+    const newQty = item.qty + change;
     if (newQty < 1) return;
-    if (newQty > item.countInStock)
-      return alert('Sorry, maximum available stock reached.');
+
+    // Resolve structural metrics live against our hot polled memory sync array layers
+    const synchronizedMasterRecord = liveInventoryState.find(x => x._id === item.product);
+    const serverCountInStock = synchronizedMasterRecord?.variants?.find(v => v.name === item.variantName)?.countInStock ?? item.countInStock;
+
+    const totalVariantQtyInCart = cartItems
+      .filter((x) => x.product === item.product && x.variantName === item.variantName)
+      .reduce((acc, x) => acc + x.qty, 0);
+
+    if (change === 1 && totalVariantQtyInCart + 1 > serverCountInStock) {
+      alert(`Multi-User Stock Interception: High-demand conflict. Only ${Math.max(0, serverCountInStock - totalVariantQtyInCart)} units remain available in central warehouse allocations.`);
+      return;
+    }
 
     const mockProductRef = {
       _id: item.product,
@@ -61,7 +87,7 @@ const RoutineCartPage = () => {
         {
           name: item.variantName,
           price: item.price,
-          countInStock: item.countInStock,
+          countInStock: serverCountInStock,
         },
       ],
     };
@@ -80,18 +106,13 @@ const RoutineCartPage = () => {
     }
   };
 
-  // BUG 1 ENGINE INVOCATION: Appends items cleanly without replacing standard cart states
   const handleCheckoutEntireRoutine = () => {
     if (targetRoutineItems.length === 0) return;
-
     checkoutEntireRoutine(decodedRoutineName);
-
-    alert(`Successfully appended all items from "${decodedRoutineName}" into your standard shopping cart! Preserving existing items.`);
     setActiveRoutine(null); 
     navigate('/cart');
   };
 
-  // IN-PLACE ADVANCED EDITOR HOOK
   const handleOpenInlineEditor = async (item) => {
     setEditingItem(item);
     setEditorVariant(item.variantName);
@@ -115,10 +136,17 @@ const RoutineCartPage = () => {
     const chosenVariant = editorProductData.variants.find(v => v.name === editorVariant);
     if (!chosenVariant) return;
 
-    // 1. Wipe previous combination to prevent footprint fragmentation anomalies
+    const totalVariantQtyOutsideThisRow = cartItems
+      .filter((x) => x.product === editingItem.product && x.variantName === editorVariant && !(x.routineName === decodedRoutineName && x.variantName === editingItem.variantName))
+      .reduce((acc, x) => acc + x.qty, 0);
+
+    if (totalVariantQtyOutsideThisRow + editorQty > chosenVariant.countInStock) {
+      alert(`Requested amount exceeds real-time concurrent warehouse thresholds (${chosenVariant.countInStock} total units exist).`);
+      return;
+    }
+
     removeFromContext(editingItem.product, editingItem.variantName, decodedRoutineName);
 
-    // 2. Insert new composite trace cleanly into destination array targets
     addToRoutine(
       { _id: editorProductData._id, name: editorProductData.name, image: editorProductData.image, variants: editorProductData.variants },
       editorVariant,
@@ -126,7 +154,6 @@ const RoutineCartPage = () => {
       editorRoutineTarget
     );
 
-    alert('In-place routine parameter adjustment saved successfully.');
     setEditingItem(null);
     setEditorProductData(null);
   };
@@ -134,7 +161,6 @@ const RoutineCartPage = () => {
   return (
     <div className={`max-w-[1200px] mx-auto py-8 font-sans text-gray-800 transition-all duration-500 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
       
-      {/* Animation Styles */}
       <style>{`
         @keyframes slideInRow {
           from { opacity: 0; transform: translateY(6px); }
@@ -147,7 +173,7 @@ const RoutineCartPage = () => {
 
       {/* HEADER CONTROLS SECTION */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-gray-200 pb-4">
-        <div>
+        <div className="text-left">
           <div className="flex items-center gap-2">
             <span className="text-xl">📁</span>
             <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">
@@ -162,7 +188,7 @@ const RoutineCartPage = () => {
         <button
           type="button"
           onClick={handleDeleteEntireRoutineBucket}
-          className="text-xs font-bold uppercase tracking-wider text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-4 py-2 rounded-lg transition-colors active:scale-95"
+          className="text-xs font-bold uppercase tracking-wider text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-4 py-2 rounded-lg transition-colors active:scale-95 cursor-pointer"
         >
           💥 Delete Routine Group
         </button>
@@ -170,10 +196,10 @@ const RoutineCartPage = () => {
 
       {/* CRITICAL ARCHITECTURE USER NOTICE BANNER */}
       {targetRoutineItems.length > 0 && (
-        <div className="mb-6 bg-blue-50 border border-blue-300 rounded-xl p-4 flex items-center gap-3 text-xs text-blue-900 font-bold shadow-2xs">
+        <div className="mb-6 bg-blue-50 border border-blue-300 rounded-xl p-4 flex items-center gap-3 text-xs text-blue-900 font-bold shadow-2xs text-left">
           <span className="text-lg">💡</span>
           <div>
-            <p className="uppercase tracking-wide text-blue-9alive font-extrabold">Workflow Workspace Notice</p>
+            <p className="uppercase tracking-wide font-extrabold">Workflow Workspace Notice</p>
             <p className="text-blue-700 font-semibold mt-0.5">
               The products listed below will be **appended and merged** with your existing selected products on the main shopping cart page when checking out. Your regular cart items will not be overwritten or replaced.
             </p>
@@ -200,11 +226,20 @@ const RoutineCartPage = () => {
         </div>
       ) : (
         <div className="space-y-6">
-          {/* ITEMS GRID MANAGER */}
           <div className="space-y-3">
             {targetRoutineItems.map((item, index) => {
               const itemKey = `${item.product}-${item.variantName}-${decodedRoutineName}`;
               const isSelected = selectedItems.includes(itemKey);
+
+              // Live variant lookups mapped directly against fetched concurrency datasets
+              const syncedVariantRef = liveInventoryState.find(x => x._id === item.product)?.variants?.find(v => v.name === item.variantName);
+              const hotServerStockValue = syncedVariantRef ? syncedVariantRef.countInStock : item.countInStock;
+
+              const totalVariantQtyInCart = cartItems
+                .filter((x) => x.product === item.product && x.variantName === item.variantName)
+                .reduce((acc, x) => acc + x.qty, 0);
+
+              const currentRemainingLiveStock = Math.max(0, hotServerStockValue - totalVariantQtyInCart);
 
               return (
                 <div
@@ -212,7 +247,6 @@ const RoutineCartPage = () => {
                   style={{ animationDelay: `${index * 50}ms` }}
                   className="bg-white border border-gray-300 rounded-xl p-4 flex flex-col lg:flex-row gap-4 items-center justify-between shadow-xs animate-routine-row hover:shadow-md transition-all duration-300"
                 >
-                  {/* CHECKBOX AND IMAGE SUMMARY */}
                   <div className="flex items-center gap-4 w-full lg:w-auto lg:flex-1">
                     <input
                       type="checkbox"
@@ -221,39 +255,35 @@ const RoutineCartPage = () => {
                       className="w-4 h-4 rounded border-gray-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                     />
 
-                    <div className="w-14 h-16 flex-shrink-0 bg-gray-50 border border-gray-100 flex items-center justify-center p-1 rounded-lg">
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="max-h-full max-w-full object-contain"
-                      />
+                    <div className="w-14 h-16 flex-shrink-0 bg-white border border-gray-200 flex items-center justify-center p-1 rounded-lg">
+                      <img src={item.image} alt={item.name} className="max-h-full max-w-full object-contain" />
                     </div>
 
-                    <div className="truncate max-w-[180px]">
+                    <div className="truncate max-w-[180px] text-left">
                       <h3 className="text-gray-900 text-sm font-bold truncate">
                         {item.name}
                       </h3>
+                      <p className={`text-[10px] uppercase font-bold mt-0.5 ${currentRemainingLiveStock === 0 ? 'text-red-500 font-extrabold' : 'text-gray-400'}`}>
+                        {currentRemainingLiveStock === 0 ? 'Maximum Stock Staged' : `Stock Left: ${currentRemainingLiveStock}`}
+                      </p>
                     </div>
                   </div>
 
-                  {/* DECOUPLED VARIANT RENDER BOX */}
                   <div className="w-full lg:w-auto lg:flex-1 flex justify-start lg:justify-center">
                     <span className="text-[11px] bg-gray-100 text-gray-700 px-2.5 py-1 rounded font-bold uppercase tracking-wider border border-gray-200">
                       Variant: {item.variantName}
                     </span>
                   </div>
 
-                  {/* FIXED UNIT VALUE COST */}
                   <div className="w-full lg:w-auto lg:flex-1 flex justify-start lg:justify-center items-center text-sm">
                     <span className="font-extrabold text-gray-900">₹{item.price}</span>
                   </div>
 
-                  {/* ACTION CONTROLS HUB */}
                   <div className="w-full lg:w-auto flex flex-wrap gap-2 justify-start lg:justify-center lg:flex-2">
                     <button
                       type="button"
                       onClick={() => handleOpenInlineEditor(item)}
-                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-gray-300 text-gray-700 bg-white hover:border-gray-900 transition-colors shadow-3xs"
+                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-gray-300 text-gray-700 bg-white hover:border-gray-900 transition-colors shadow-3xs cursor-pointer"
                     >
                       🔍 Advanced Product Editor
                     </button>
@@ -261,18 +291,17 @@ const RoutineCartPage = () => {
                     <button
                       type="button"
                       onClick={() => handleRemoveProductFromThisRoutineOnly(item)}
-                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-red-200 text-red-500 bg-red-50 hover:bg-red-100 transition-colors shadow-3xs"
+                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-red-200 text-red-500 bg-red-50 hover:bg-red-100 transition-colors shadow-3xs cursor-pointer"
                     >
                       ❌ Remove From Routine
                     </button>
                   </div>
 
-                  {/* DETACHED QUANTITY ADJUSTMENT FLAPS */}
                   <div className="w-full lg:w-auto flex items-center justify-end lg:justify-center gap-2 lg:flex-1">
                     <button
                       type="button"
                       onClick={() => updateQtyHandler(item, 'decrement')}
-                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90"
+                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 cursor-pointer"
                     >
                       -
                     </button>
@@ -284,8 +313,8 @@ const RoutineCartPage = () => {
                     <button
                       type="button"
                       onClick={() => updateQtyHandler(item, 'increment')}
-                      disabled={item.qty >= item.countInStock}
-                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 disabled:bg-gray-200"
+                      disabled={currentRemainingLiveStock === 0}
+                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed cursor-pointer"
                     >
                       +
                     </button>
@@ -295,12 +324,11 @@ const RoutineCartPage = () => {
             })}
           </div>
 
-          {/* LOWER RUNTIME MANIPULATION ACTION ROWS */}
           <div className="flex flex-col items-center gap-4 mt-8 pt-6 border-t border-gray-200">
             <div className="flex flex-wrap justify-center gap-3">
               <Link
                 to="/browse"
-                className="text-gray-700 bg-white hover:bg-gray-50 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg border border-gray-300 font-bold transition-all"
+                className="text-gray-700 bg-white hover:bg-gray-50 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg border border-gray-300 font-bold transition-all inline-block"
               >
                 + Add More to This List
               </Link>
@@ -309,7 +337,7 @@ const RoutineCartPage = () => {
                 type="button"
                 onClick={() => discardSelectedProducts(decodedRoutineName)}
                 disabled={selectedItems.length === 0}
-                className="text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold transition-all disabled:opacity-40"
+                className="text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold transition-all disabled:opacity-40 cursor-pointer"
               >
                 Discard Checked Items
               </button>
@@ -317,7 +345,7 @@ const RoutineCartPage = () => {
               <button
                 type="button"
                 onClick={handleCheckoutEntireRoutine}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] uppercase tracking-wider px-6 py-2.5 rounded-lg font-bold transition-all active:scale-95 shadow-2xs"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] uppercase tracking-wider px-6 py-2.5 rounded-lg font-bold transition-all active:scale-95 shadow-2xs cursor-pointer"
               >
                 ⚡ Checkout Full Routine
               </button>
@@ -363,9 +391,9 @@ const RoutineCartPage = () => {
                 <div className="space-y-1">
                   <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Quantity Adjustments</label>
                   <div className="flex items-center bg-gray-800 border border-gray-700 rounded-lg overflow-hidden h-9">
-                    <button type="button" onClick={() => setEditorQty(Math.max(1, editorQty - 1))} className="w-12 text-white font-black hover:bg-gray-700 h-full">-</button>
+                    <button type="button" onClick={() => setEditorQty(Math.max(1, editorQty - 1))} className="w-12 text-white font-black hover:bg-gray-700 h-full cursor-pointer">-</button>
                     <span className="flex-grow text-center text-xs font-bold">{editorQty}</span>
-                    <button type="button" onClick={() => setEditorQty(editorQty + 1)} className="w-12 text-white font-black hover:bg-gray-700 h-full">+</button>
+                    <button type="button" onClick={() => setEditorQty(editorQty + 1)} className="w-12 text-white font-black hover:bg-gray-700 h-full cursor-pointer">+</button>
                   </div>
                 </div>
 
@@ -383,8 +411,8 @@ const RoutineCartPage = () => {
                 </div>
 
                 <div className="pt-2 flex justify-end gap-2 text-[10px] uppercase font-bold tracking-wider">
-                  <button type="button" onClick={() => { setEditingItem(null); setEditorProductData(null); }} className="bg-transparent text-gray-400 hover:text-white px-4 py-2">Cancel</button>
-                  <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow-sm">Save Internal Link</button>
+                  <button type="button" onClick={() => { setEditingItem(null); setEditorProductData(null); }} className="bg-transparent text-gray-400 hover:text-white px-4 py-2 cursor-pointer">Cancel</button>
+                  <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow-sm cursor-pointer">Save Internal Link</button>
                 </div>
 
               </form>

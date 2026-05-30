@@ -17,12 +17,17 @@ const AdminProducts = () => {
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [image, setImage] = useState('');
+  const [rating, setRating] = useState(0); 
 
   const [variantName, setVariantName] = useState('');
   const [variantPrice, setVariantPrice] = useState('');
   const [variantOriginalPrice, setVariantOriginalPrice] = useState('');
   const [variantStock, setVariantStock] = useState('');
   const [variantsList, setVariantsList] = useState([]);
+
+  // VARIANT EDIT ENGINE TRACKER STATES
+  const [isEditingVariant, setIsEditingVariant] = useState(false);
+  const [editingVariantIndex, setEditingVariantIndex] = useState(null);
 
   const fetchInventoryGrid = async () => {
     try {
@@ -45,17 +50,57 @@ const AdminProducts = () => {
       return alert('Please enter pack size and selling price.');
     }
 
-    const newVariant = {
+    const sPrice = Number(variantPrice);
+    // CRITERIA RULE: If original price input is empty, fallback directly to match active selling price
+    const oPrice = variantOriginalPrice !== '' ? Number(variantOriginalPrice) : sPrice;
+
+    // VALIDATION GUARD BOUNDS LIMIT: Enforce that original price cannot fall below current retail selling price
+    if (oPrice < sPrice) {
+      return alert('⚠️ Pricing Boundary Alert: Original Price must be greater than or equal to the Selling Price.');
+    }
+
+    const compiledVariant = {
       name: variantName,
-      price: Number(variantPrice),
-      originalPrice: variantOriginalPrice
-        ? Number(variantOriginalPrice)
-        : Number(variantPrice),
+      price: sPrice,
+      originalPrice: oPrice,
       countInStock: Number(variantStock || 0),
     };
 
-    setVariantsList([...variantsList, newVariant]);
+    if (isEditingVariant) {
+      // Replace the active variant node block at its monitored position array index cleanly
+      const updatedList = [...variantsList];
+      updatedList[editingVariantIndex] = compiledVariant;
+      setVariantsList(updatedList);
+      setIsEditingVariant(false);
+      setEditingVariantIndex(null);
+    } else {
+      // Append freshly initialized staging node onto array block layout directly
+      setVariantsList([...variantsList, compiledVariant]);
+    }
 
+    // Reset isolated entry field controllers smoothly
+    setVariantName('');
+    setVariantPrice('');
+    setVariantOriginalPrice('');
+    setVariantStock('');
+  };
+
+  const startEditVariantHandler = (index) => {
+    const targetVariant = variantsList[index];
+    setIsEditingVariant(true);
+    editingVariantIndex === index ? null : setEditingVariantIndex(index);
+
+    // Populate localized form controller strings matching targeted item state data
+    setVariantName(targetVariant.name);
+    setVariantPrice(targetVariant.price);
+    // If original price matches selling price perfectly, display it as empty string so it remains cleanly optional
+    setVariantOriginalPrice(targetVariant.originalPrice === targetVariant.price ? '' : targetVariant.originalPrice);
+    setVariantStock(targetVariant.countInStock || 0);
+  };
+
+  const cancelVariantEditHandler = () => {
+    setIsEditingVariant(false);
+    setEditingVariantIndex(null);
     setVariantName('');
     setVariantPrice('');
     setVariantOriginalPrice('');
@@ -63,6 +108,9 @@ const AdminProducts = () => {
   };
 
   const removeVariantFromStaging = (index) => {
+    if (isEditingVariant && editingVariantIndex === index) {
+      cancelVariantEditHandler();
+    }
     setVariantsList(variantsList.filter((_, i) => i !== index));
   };
 
@@ -75,7 +123,9 @@ const AdminProducts = () => {
     setCategory('');
     setDescription('');
     setImage('');
+    setRating(0); 
     setVariantsList([]);
+    cancelVariantEditHandler();
   };
 
   const startEditHandler = (product) => {
@@ -87,7 +137,9 @@ const AdminProducts = () => {
     setCategory(product.category);
     setDescription(product.description || '');
     setImage(product.image);
+    setRating(product.rating || 0); 
     setVariantsList(product.variants || []);
+    cancelVariantEditHandler();
   };
 
   const saveProductFormHandler = async (e) => {
@@ -107,6 +159,7 @@ const AdminProducts = () => {
       category,
       description: description || '',
       image,
+      rating: Number(rating) || 0, 
       variants: variantsList,
     };
 
@@ -156,16 +209,9 @@ const AdminProducts = () => {
 
       <style>{`
         @keyframes containerReveal {
-          from {
-            opacity: 0;
-            transform: translateY(6px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
         }
-
         .animate-form-reveal {
           animation: containerReveal 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
@@ -173,20 +219,15 @@ const AdminProducts = () => {
 
       <div className="flex justify-between items-center border-b border-gray-200 pb-3">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">
-            Store Products
-          </h1>
-
-          <p className="text-xs text-gray-600 font-semibold mt-0.5">
-            Add and manage products, prices, offers, and stock.
-          </p>
+          <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">Store Products</h1>
+          <p className="text-xs text-gray-600 font-semibold mt-0.5">Add and manage products, prices, offers, and stock.</p>
         </div>
 
         {!isEditing && (
           <button
             type="button"
             onClick={startCreateHandler}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg shadow-xs transition-colors active:scale-95"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg shadow-xs transition-colors active:scale-95 cursor-pointer"
           >
             + Add Product
           </button>
@@ -198,18 +239,12 @@ const AdminProducts = () => {
           onSubmit={saveProductFormHandler}
           className="bg-white border border-gray-300 p-6 rounded-xl mt-5 grid md:grid-cols-2 gap-6 shadow-xs animate-form-reveal"
         >
-
+          {/* LEFT SECTION: MAIN DETAILS */}
           <div className="space-y-4">
-
-            <h3 className="font-semibold text-xs uppercase tracking-wider border-b pb-1.5 text-emerald-700">
-              Product Details
-            </h3>
+            <h3 className="font-semibold text-xs uppercase tracking-wider border-b pb-1.5 text-emerald-700">Product Details</h3>
 
             <div>
-              <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                Product Name
-              </label>
-
+              <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Product Name</label>
               <input
                 type="text"
                 required
@@ -221,12 +256,8 @@ const AdminProducts = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-
               <div>
-                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                  Brand Name
-                </label>
-
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Brand Name</label>
                 <input
                   type="text"
                   required
@@ -238,11 +269,9 @@ const AdminProducts = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                  Category
-                </label>
-
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Category</label>
                 <input
+                  type="text"
                   list="categoryList"
                   required
                   placeholder="Select Category"
@@ -250,7 +279,6 @@ const AdminProducts = () => {
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full border border-gray-300 p-2 text-xs rounded bg-white text-gray-900 font-medium focus:border-emerald-500 outline-none"
                 />
-
                 <datalist id="categoryList">
                   <option value="Dairy & Milk Products" />
                   <option value="Home Essentials" />
@@ -259,14 +287,46 @@ const AdminProducts = () => {
                   <option value="Kitchen Essentials" />
                 </datalist>
               </div>
-
             </div>
 
             <div>
               <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                Product Image URL
+                Catalog Display Rating ({rating || 'Not Rated'} Stars)
               </label>
+              <div className="flex items-center gap-4 bg-gray-50 border border-gray-300 rounded p-2 h-[38px]">
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((starValue) => (
+                    <button
+                      key={starValue}
+                      type="button"
+                      onClick={() => setRating(starValue)}
+                      className={`text-base focus:outline-none cursor-pointer transition-colors ${starValue <= rating ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400'}`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+                <span className="text-gray-300">|</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="5"
+                  step="0.1"
+                  placeholder="0.0"
+                  value={rating || ''}
+                  onChange={(e) => {
+                    let inputVal = Number(e.target.value);
+                    if (inputVal > 5) inputVal = 5;
+                    if (inputVal < 0) inputVal = 0;
+                    setRating(inputVal);
+                  }}
+                  className="w-16 bg-white border border-gray-300 text-center text-xs font-bold rounded py-0.5 text-gray-900 outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
 
+            <div>
+              <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Product Image URL</label>
               <input
                 type="text"
                 required
@@ -278,10 +338,7 @@ const AdminProducts = () => {
             </div>
 
             <div>
-              <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                Product Description
-              </label>
-
+              <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Product Description</label>
               <textarea
                 placeholder="Write product details..."
                 value={description}
@@ -290,30 +347,24 @@ const AdminProducts = () => {
                 className="w-full border border-gray-300 p-2 text-xs rounded bg-white text-gray-900 font-medium focus:border-emerald-500 outline-none resize-none"
               />
             </div>
-
           </div>
 
+          {/* RIGHT SECTION: STAGING VARIANT FORMS CONTROLLERS */}
           <div className="bg-gray-50 border border-gray-300 p-4 rounded-xl space-y-4">
-
             <h3 className="text-xs font-bold text-center uppercase tracking-wider text-gray-900 border-b border-gray-200 pb-1.5">
-              Pack Sizes & Prices
+              {isEditingVariant ? '📝 Modify Selected Pack Size' : 'Pack Sizes & Prices'}
             </h3>
 
-            <div className="bg-white border border-gray-200 p-4 rounded-lg grid grid-cols-2 gap-3 shadow-xs">
-
+            <div className={`bg-white border p-4 rounded-lg grid grid-cols-2 gap-3 shadow-xs transition-all ${isEditingVariant ? 'border-amber-400 bg-amber-50/10' : 'border-gray-200'}`}>
               <div className="col-span-2">
-                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                  Pack Size
-                </label>
-
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Pack Size</label>
                 <input
                   list="variantList"
                   placeholder="e.g., 500ml, 1kg"
                   value={variantName}
                   onChange={(e) => setVariantName(e.target.value)}
-                  className="w-full border border-gray-300 p-2 text-xs rounded text-gray-900 font-medium outline-none focus:border-emerald-500"
+                  className="w-full border border-gray-300 p-2 text-xs rounded text-gray-900 font-medium outline-none focus:border-emerald-500 bg-white"
                 />
-
                 <datalist id="variantList">
                   <option value="500ml" />
                   <option value="1lt" />
@@ -323,12 +374,9 @@ const AdminProducts = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] text-red-600 font-bold uppercase tracking-wide mb-1">
-                  Original Price (₹)
-                </label>
-
+                <label className="block text-[11px] text-red-600 font-bold uppercase tracking-wide mb-1">Original Price (₹)</label>
                 <input
-                  placeholder="Optional"
+                  placeholder="Optional (Blank = Selling Price)"
                   type="number"
                   step="0.01"
                   value={variantOriginalPrice}
@@ -338,10 +386,7 @@ const AdminProducts = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] text-green-700 font-bold uppercase tracking-wide mb-1">
-                  Selling Price (₹)
-                </label>
-
+                <label className="block text-[11px] text-green-700 font-bold uppercase tracking-wide mb-1">Selling Price (₹)</label>
                 <input
                   placeholder="Enter selling price"
                   type="number"
@@ -353,129 +398,111 @@ const AdminProducts = () => {
               </div>
 
               <div className="col-span-2">
-                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                  Stock Quantity
-                </label>
-
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Stock Quantity</label>
                 <input
                   placeholder="e.g., 50"
                   type="number"
                   value={variantStock}
                   onChange={(e) => setVariantStock(e.target.value)}
-                  className="w-full border border-gray-300 p-2 text-xs rounded text-gray-900 font-semibold outline-none focus:border-emerald-500"
+                  className="w-full border border-gray-300 p-2 text-xs rounded text-gray-900 font-semibold outline-none focus:border-emerald-500 bg-white"
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={addVariantToStaging}
-                className="col-span-2 bg-gray-900 hover:bg-emerald-600 text-white font-bold text-xs py-2 rounded transition-all active:scale-95 mt-1"
-              >
-                + Add Pack Size
-              </button>
-
+              {/* DYNAMIC ACTION LAYOUT CONTROL SWITCH PANEL */}
+              <div className="col-span-2 flex gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={addVariantToStaging}
+                  className={`flex-grow font-bold text-xs py-2 rounded transition-all active:scale-95 cursor-pointer text-white ${isEditingVariant ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-900 hover:bg-emerald-600'}`}
+                >
+                  {isEditingVariant ? '✓ Update Variant Spec' : '+ Add Pack Size'}
+                </button>
+                {isEditingVariant && (
+                  <button
+                    type="button"
+                    onClick={cancelVariantEditHandler}
+                    className="border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 font-bold text-xs px-3 rounded transition-all"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </div>
 
+            {/* LIST STORAGE CONTAINER VIEWER */}
             <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-
               {variantsList.map((v, i) => {
-                const hasDiscount =
-                  v.originalPrice &&
-                  v.originalPrice > v.price;
-
-                const percentage = hasDiscount
-                  ? Math.round(
-                      ((v.originalPrice - v.price) / v.originalPrice) * 100
-                    )
-                  : 0;
+                const hasDiscount = v.originalPrice && v.originalPrice > v.price;
+                const percentage = hasDiscount ? Math.round(((v.originalPrice - v.price) / v.originalPrice) * 100) : 0;
+                const isItemBeingEdited = isEditingVariant && editingVariantIndex === i;
 
                 return (
                   <div
                     key={i}
-                    className="flex justify-between items-center bg-white p-2.5 text-xs rounded-lg border border-gray-200 shadow-xs animate-form-reveal"
+                    className={`flex justify-between items-center p-2.5 text-xs rounded-lg border shadow-xs animate-form-reveal transition-all ${isItemBeingEdited ? 'border-amber-400 bg-amber-50/30 ring-1 ring-amber-400' : 'bg-white border-gray-200'}`}
                   >
-
                     <div className="flex flex-wrap items-center gap-2">
-
-                      <span className="text-gray-900 font-bold">
-                        {v.name}
-                      </span>
-
+                      <span className="text-gray-900 font-bold">{v.name}</span>
                       <span className="text-gray-400">|</span>
-
                       {hasDiscount ? (
                         <>
-                          <span className="text-gray-400 line-through">
-                            ₹{v.originalPrice}
-                          </span>
-
-                          <span className="text-green-700 font-bold">
-                            ₹{v.price}
-                          </span>
-
-                          <span className="bg-red-50 text-red-500 border border-red-100 text-[9px] px-1 rounded font-bold">
-                            {percentage}% OFF
-                          </span>
+                          <span className="text-gray-400 line-through">₹{v.originalPrice}</span>
+                          <span className="text-green-700 font-bold">₹{v.price}</span>
+                          <span className="bg-red-50 text-red-500 border border-red-100 text-[9px] px-1 rounded font-bold">{percentage}% OFF</span>
                         </>
                       ) : (
-                        <span className="text-gray-900 font-semibold">
-                          ₹{v.price}
-                        </span>
+                        <span className="text-gray-900 font-semibold">₹{v.price}</span>
                       )}
-
-                      <span className="text-gray-400 font-normal">
-                        ({v.countInStock} In Stock)
-                      </span>
-
+                      <span className="text-gray-400 font-normal">({v.countInStock} In Stock)</span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => removeVariantFromStaging(i)}
-                      className="text-red-500 hover:text-red-700 font-bold uppercase text-[10px] tracking-wider transition-colors"
-                    >
-                      Remove
-                    </button>
-
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <button
+                        type="button"
+                        disabled={isItemBeingEdited}
+                        onClick={() => startEditVariantHandler(i)}
+                        className="text-emerald-600 hover:text-emerald-800 disabled:opacity-30 font-bold uppercase text-[10px] tracking-wider transition-colors cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeVariantFromStaging(i)}
+                        className="text-red-500 hover:text-red-700 font-bold uppercase text-[10px] tracking-wider transition-colors cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 );
               })}
-
             </div>
 
             <div className="flex gap-2.5 pt-3 border-t border-gray-200">
-
               <button
                 type="submit"
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider py-2.5 rounded-lg transition-all shadow-sm active:scale-95"
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider py-2.5 rounded-lg transition-all shadow-sm active:scale-95 cursor-pointer"
               >
                 💾 Save Product
               </button>
-
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="flex-1 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs uppercase tracking-wider py-2.5 rounded-lg transition-all active:scale-95"
+                className="flex-1 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs uppercase tracking-wider py-2.5 rounded-lg transition-all active:scale-95 cursor-pointer"
               >
                 Cancel
               </button>
-
             </div>
-
           </div>
-
         </form>
       )}
 
+      {/* FOOTER MASTER DATA INVENTORY TABLE DATA GRID CONTAINER */}
       {loading ? (
-        <p className="text-center text-xs font-bold text-gray-600 mt-12 animate-pulse">
-          Loading products...
-        </p>
+        <p className="text-center text-xs font-bold text-gray-600 mt-12 animate-pulse">Loading products...</p>
       ) : (
         <div className="border border-gray-300 rounded-xl overflow-hidden mt-6 bg-white shadow-sm">
-
           <table className="w-full text-xs text-left border-collapse">
-
             <thead>
               <tr className="bg-gray-100 border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider text-[11px]">
                 <th className="p-4">ID</th>
@@ -486,65 +513,38 @@ const AdminProducts = () => {
                 <th className="p-4 text-center">Actions</th>
               </tr>
             </thead>
-
             <tbody className="divide-y divide-gray-200 font-medium text-gray-800">
-
               {products.map((p) => (
-                <tr
-                  key={p._id}
-                  className="hover:bg-emerald-50/40 transition-colors"
-                >
-
-                  <td className="p-4 font-mono text-gray-500 text-[11px]">
-                    {p._id.slice(-6)}
-                  </td>
-
-                  <td className="p-4 font-bold text-gray-950">
-                    {p.brand}
-                  </td>
-
-                  <td className="p-4 text-gray-900 font-medium truncate max-w-[240px]">
-                    {p.name}
-                  </td>
-
+                <tr key={p._id} className="hover:bg-emerald-50/40 transition-colors">
+                  <td className="p-4 font-mono text-gray-500 text-[11px]">{p._id.slice(-6)}</td>
+                  <td className="p-4 font-bold text-gray-950">{p.brand}</td>
+                  <td className="p-4 text-gray-900 font-medium truncate max-w-[240px]">{p.name}</td>
                   <td className="p-4">
                     <span className="bg-gray-50 border border-gray-200 text-gray-700 px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
                       {p.category}
                     </span>
                   </td>
-
-                  <td className="p-4 text-center text-emerald-700 font-bold">
-                    {p.variants?.length || 0}
-                  </td>
-
+                  <td className="p-4 text-center text-emerald-700 font-bold">{p.variants?.length || 0}</td>
                   <td className="p-4 text-center space-x-4">
-
                     <button
                       onClick={() => startEditHandler(p)}
-                      className="text-emerald-700 hover:text-emerald-900 font-bold uppercase tracking-wider text-[10px]"
+                      className="text-emerald-700 hover:text-emerald-900 font-bold uppercase tracking-wider text-[10px] cursor-pointer"
                     >
                       Edit
                     </button>
-
                     <button
                       onClick={() => deleteProductHandler(p._id)}
-                      className="text-red-600 hover:text-red-800 font-bold uppercase tracking-wider text-[10px]"
+                      className="text-red-600 hover:text-red-800 font-bold uppercase tracking-wider text-[10px] cursor-pointer"
                     >
                       Delete
                     </button>
-
                   </td>
-
                 </tr>
               ))}
-
             </tbody>
-
           </table>
-
         </div>
       )}
-
     </div>
   );
 };

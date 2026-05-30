@@ -81,7 +81,7 @@ export const CartProvider = ({ children }) => {
     localStorage.setItem('cartItems', JSON.stringify(newCartItems));
   };
 
-  // Case 2: 📂 Add Routine -> Stored with explicit folder tags (Permanent reusable routine item)
+  // Case 2: 📂 Add Routine -> Re-declared cleanly with valid references to completely stop crashes
   const addToRoutine = (product, variantName, qty, targetRoutineName) => {
     if (!targetRoutineName || targetRoutineName.trim() === '') return;
     const sanitizedRoutineName = targetRoutineName.trim();
@@ -108,7 +108,7 @@ export const CartProvider = ({ children }) => {
       routineName: sanitizedRoutineName
     };
 
-    // STRICT COMPOSITE CHECK: Locks lookup precisely onto target routine mapping matching constraints
+    // STRICT COMPOSITE CHECK: Locks lookup precisely onto targeted layout contexts
     const existItemIndex = cartItems.findIndex(
       (x) => x.product === newRoutineItem.product && 
              x.variantName === newRoutineItem.variantName && 
@@ -121,6 +121,7 @@ export const CartProvider = ({ children }) => {
       if (existItemIndex !== -1) newCartItems.splice(existItemIndex, 1);
     } else {
       if (existItemIndex !== -1) {
+        // FIXED: Replaced 'exactMatchIndex' reference error block with the validated local 'existItemIndex'
         newCartItems[existItemIndex] = { ...newCartItems[existItemIndex], qty: Number(qty) };
       } else {
         newCartItems.push(newRoutineItem);
@@ -129,6 +130,21 @@ export const CartProvider = ({ children }) => {
 
     setCartItems(newCartItems);
     localStorage.setItem('cartItems', JSON.stringify(newCartItems));
+  };
+
+  // ATOMIC WORKSPACE CLEARANCE ENGINE: Wipes page rows instantly via single transactional filter operations
+  const clearVisibleWorkspaceCartOnly = (targetRoutineName) => {
+    const cleanRoutineName = targetRoutineName || null;
+
+    // Executes dynamic bulk filtering across the structural dataset array
+    const remainingItems = cartItems.filter((item) => item.routineName !== cleanRoutineName);
+
+    setCartItems(remainingItems);
+    localStorage.setItem('cartItems', JSON.stringify(remainingItems));
+    
+    // Reset selection checklist vectors corresponding to this layout canvas context
+    const contextTag = targetRoutineName || 'normal';
+    setSelectedItems((prev) => prev.filter((key) => !key.includes(`-${contextTag}`)));
   };
 
   // BUG 1 ENGINE RESOLUTION: Safely appends target routine metrics over to the standard cart line items
@@ -228,7 +244,6 @@ export const CartProvider = ({ children }) => {
   const itemsPrice = visibleCartItems.reduce((acc, item) => acc + item.price * item.qty, 0);
   const shippingPrice = itemsPrice > 100 || itemsPrice === 0 ? 0 : 10;
   const taxPrice = Number((0.15 * itemsPrice).toFixed(2));
-  const totalPrice = Number((aggregateTotalPrice) => (itemsPrice + shippingPrice + taxPrice).toFixed(2));
 
   return (
     <CartContext.Provider
@@ -251,6 +266,7 @@ export const CartProvider = ({ children }) => {
         checkoutEntireRoutine,
         createEmptyRoutine,
         removeFromContext,
+        clearVisibleWorkspaceCartOnly, 
         deleteEntireRoutineGroup,
         deleteRoutine: deleteEntireRoutineGroup, 
         discardSelectedProducts,

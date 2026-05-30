@@ -35,7 +35,8 @@ const getAnalytics = async (req, res, next) => {
 // @route   POST /api/admin/products
 // @access  Private/Admin
 const createProduct = async (req, res, next) => {
-  const { name, description, image, brand, category, variants } = req.body;
+  // Destructured target payload properties to catch incoming text and stars variables
+  const { name, description, image, brand, category, rating, variants } = req.body;
 
   try {
     const product = new Product({
@@ -44,6 +45,7 @@ const createProduct = async (req, res, next) => {
       brand: brand || 'Sample Brand',
       category: category || 'Sample Category',
       description: description || 'Sample Description',
+      rating: Number(rating) || 0, // FIXED: Persists rating configuration scores inside initialization documents
       // Dynamically handles nested dynamic variations (and our new high-contrast offer prices)
       variants: variants || [{ name: 'Default Pack', price: 0, originalPrice: 0, countInStock: 0 }],
     });
@@ -59,7 +61,8 @@ const createProduct = async (req, res, next) => {
 // @route   PUT /api/admin/products/:id
 // @access  Private/Admin
 const updateProduct = async (req, res, next) => {
-  const { name, description, image, brand, category, variants } = req.body;
+  // Destructured target payload properties to catch incoming text and stars variables
+  const { name, description, image, brand, category, rating, variants } = req.body;
 
   try {
     const product = await Product.findById(req.params.id);
@@ -70,6 +73,7 @@ const updateProduct = async (req, res, next) => {
       product.image = image || product.image;
       product.brand = brand || product.brand;
       product.category = category || product.category;
+      product.rating = rating !== undefined ? Number(rating) : product.rating; // FIXED: Maps altered scores safely to avoid resetting to 0 if passing empty bounds
       product.variants = variants || product.variants;
 
       const updatedProduct = await product.save();

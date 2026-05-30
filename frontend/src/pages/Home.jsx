@@ -18,10 +18,9 @@ const Home = () => {
   const [activeVariantName, setActiveVariantName] = useState('');
   const [newRoutineName, setNewRoutineName] = useState('');
 
+  // CONCURRENT REFRESH ENGINE: Polls inventory master data to catch multi-user updates live
   const fetchFreshProducts = async () => {
     try {
-      setLoading(true);
-      setError(null);
       const { data } = await axios.get('/api/products');
       setProducts(data.slice(0, 8));
       setLoading(false);
@@ -37,6 +36,10 @@ const Home = () => {
 
   useEffect(() => {
     fetchFreshProducts();
+
+    // Auto-refresh landing choices every 5.5 seconds smoothly to reflect true remaining stock levels
+    const livePollingTimer = setInterval(fetchFreshProducts, 5500);
+    return () => clearInterval(livePollingTimer);
   }, []);
 
   useEffect(() => {
@@ -67,7 +70,7 @@ const Home = () => {
       newRoutineName.trim()
     );
 
-    alert(`"${activeRoutineProduct.name}" added to custom collection "${newRoutineName.trim()}" successfully!`);
+    // FIXED: Alert window notification removed completely for workspace fluid cohesion
     closeRoutineModal();
   };
 
@@ -81,7 +84,7 @@ const Home = () => {
       routineName
     );
 
-    alert(`"${activeRoutineProduct.name}" added to existing collection "${routineName}" successfully!`);
+    // FIXED: Alert window notification removed completely for workspace fluid cohesion
     closeRoutineModal();
   };
 
@@ -232,7 +235,7 @@ const Home = () => {
         </p>
       </div>
 
-      {/* FIXED PORTAL MODAL — Renders securely at root to eliminate scale hover shaking */}
+      {/* FIXED PORTAL MODAL */}
       {activeRoutineProduct &&
         createPortal(
           <div
@@ -246,7 +249,7 @@ const Home = () => {
               backgroundColor: 'rgba(0,0,0,0.4)',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
+              justify: 'center',
               zIndex: 9999999,
               padding: '16px',
               backdropFilter: 'blur(2px)',
@@ -291,7 +294,7 @@ const Home = () => {
                         <button
                           type="button"
                           onClick={() => handleAddToExistingRoutineFromModal(routineName)}
-                          className="text-emerald-500 font-bold hover:underline text-[11px]"
+                          className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer"
                         >
                           Instantly Add →
                         </button>
@@ -321,7 +324,7 @@ const Home = () => {
                   />
                   <button
                     type="submit"
-                    className="bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-3 rounded"
+                    className="bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-3 rounded cursor-pointer"
                   >
                     Create
                   </button>
@@ -333,7 +336,7 @@ const Home = () => {
                 <button
                   type="button"
                   onClick={closeRoutineModal}
-                  className="text-[11px] text-gray-500 font-bold uppercase tracking-wider hover:text-gray-800 transition-colors"
+                  className="text-[11px] text-gray-500 font-bold uppercase tracking-wider hover:text-gray-800 transition-colors cursor-pointer"
                 >
                   Close Window
                 </button>

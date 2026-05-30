@@ -4,38 +4,83 @@ import React, { useState, useContext } from 'react';
 import { CartContext } from '../context/CartContext';
 
 const ProductCard = ({ product, onOpenRoutineModal }) => {
-  const { cartItems, addToCart } = useContext(CartContext);
+  const { cartItems, activeRoutine, addToCart, addToRoutine } = useContext(CartContext);
 
   const [selectedVariantName, setSelectedVariantName] = useState(
     product.variants && product.variants.length > 0 ? product.variants[0].name : ''
   );
 
-  const activeVariant = product.variants.find((v) => v.name === selectedVariantName) || {
+  const activeVariant = product.variants?.find((v) => v.name === selectedVariantName) || {
     price: 0,
     originalPrice: 0,
     countInStock: 0,
   };
 
-  // Tracks standard items uniquely via ProductID + VariantName + (routineName = null)
-  const normalCartItemRef = cartItems.find(
-    (item) =>
-      item.product === product._id &&
-      item.variantName === selectedVariantName &&
-      !item.routineName
-  );
-
-  const handleStandardAddToCart = () => {
-    if (activeVariant.countInStock === 0) {
-      alert('Sorry, this item is currently out of stock.');
-      return;
+  // DYNAMIC LOOKUP ENGINE: Intercept reference rows depending on the global active workspace mode
+  const currentWorkspaceItemRef = cartItems.find((item) => {
+    if (activeRoutine) {
+      return (
+        item.product === product._id &&
+        item.variantName === selectedVariantName &&
+        item.routineName === activeRoutine
+      );
+    } else {
+      return (
+        item.product === product._id &&
+        item.variantName === selectedVariantName &&
+        !item.routineName
+      );
     }
-    const currentQty = normalCartItemRef ? normalCartItemRef.qty : 0;
-    addToCart(product, selectedVariantName, currentQty + 1);
+  });
+
+  // Track total quantity of this specific variant across all contexts for correct stock calculation
+  const totalVariantQtyInCart = cartItems
+    .filter((item) => item.product === product._id && item.variantName === selectedVariantName)
+    .reduce((acc, item) => acc + item.qty, 0);
+
+  // Compute live real-time remaining stock values cleanly
+  const remainingLiveStock = Math.max(0, activeVariant.countInStock - totalVariantQtyInCart);
+  const currentSelectedQty = currentWorkspaceItemRef ? currentWorkspaceItemRef.qty : 0;
+
+  const handleQtyAdjustment = (targetQty) => {
+    if (targetQty < 0) return;
+
+    const packedProduct = {
+      ...product,
+      variants: product.variants || []
+    };
+
+    if (activeRoutine) {
+      addToRoutine(packedProduct, selectedVariantName, targetQty, activeRoutine);
+    } else {
+      addToCart(packedProduct, selectedVariantName, targetQty);
+    }
   };
 
-  const handleDecreaseNormalQty = () => {
-    if (!normalCartItemRef) return;
-    addToCart(product, selectedVariantName, normalCartItemRef.qty - 1);
+  const handleWorkspaceQtyIncrement = () => {
+    if (remainingLiveStock === 0) return;
+    handleQtyAdjustment(currentSelectedQty + 1);
+  };
+
+  const handleWorkspaceQtyDecrement = () => {
+    if (currentSelectedQty === 0) return;
+    handleQtyAdjustment(currentSelectedQty - 1);
+  };
+
+  const handlePureAddToCart = () => {
+    if (remainingLiveStock === 0) return;
+    
+    const normalCartItem = cartItems.find(
+      (item) => item.product === product._id && item.variantName === selectedVariantName && !item.routineName
+    );
+    const currentNormalQty = normalCartItem ? normalCartItem.qty : 0;
+    
+    const packedProduct = {
+      ...product,
+      variants: product.variants || []
+    };
+
+    addToCart(packedProduct, selectedVariantName, currentNormalQty + 1);
   };
 
   const calculateDiscount = (current, original) => {
@@ -73,7 +118,7 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
         </h3>
 
         {/* VARIANT SELECTOR */}
-        <div className="mb-3">
+        <div className="mb-2">
           <div className="relative border border-gray-300 rounded bg-white">
             <select
               value={selectedVariantName}
@@ -81,7 +126,7 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
               className="w-full py-1.5 text-xs text-center bg-transparent appearance-none outline-none font-bold text-gray-700 cursor-pointer"
               style={{ textAlignLast: 'center' }}
             >
-              {product.variants.map((v) => (
+              {product.variants?.map((v) => (
                 <option key={v._id || v.name} value={v.name}>
                   {v.name}
                 </option>
@@ -91,6 +136,17 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
               ▼
             </span>
           </div>
+        </div>
+
+        {/* STOCK STATUS FIELD */}
+        <div className="text-[10px] uppercase font-bold tracking-wider mb-2">
+          {activeVariant.countInStock === 0 ? (
+            <span className="text-red-500 bg-red-50 px-2 py-0.5 rounded">Out of Stock</span>
+          ) : remainingLiveStock === 0 ? (
+            <span className="text-amber-600 bg-amber-50 px-2 py-0.5 rounded">Maxed in Cart</span>
+          ) : (
+            <span className="text-gray-500">Stock Left: {remainingLiveStock}</span>
+          )}
         </div>
 
         {/* PRICE BAR */}
@@ -105,33 +161,33 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
           </span>
         </div>
 
-        {/* RATINGS LABELS */}
+        {/* RATINGS LABELS (FIXED: Default values removed seamlessly) */}
         <div className="flex items-center justify-center gap-1 mb-4 text-xs text-amber-500 font-bold">
           <span>★</span>
           <span className="text-gray-700 text-[11px] font-semibold">
-            {product.rating || '4.3'}
+            {product.rating ? product.rating : 'Not Rated'}
           </span>
         </div>
 
-        {/* ISOLATED PURCHASE ACTIONS AND TRIGGER CONTROLS */}
+        {/* ACTIONS CONTROL SELECTION PANELS */}
         <div className="mt-auto space-y-2">
-          {normalCartItemRef && normalCartItemRef.qty > 0 ? (
+          {currentSelectedQty > 0 ? (
             <div className="flex items-center justify-between border border-emerald-600 rounded-lg overflow-hidden w-full bg-white shadow-3xs">
               <button
                 type="button"
-                onClick={handleDecreaseNormalQty}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white w-10 py-1.5 text-sm font-black transition-colors"
+                onClick={handleWorkspaceQtyDecrement}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white w-10 py-1.5 text-sm font-black transition-colors cursor-pointer select-none"
               >
                 -
               </button>
-              <span className="text-xs font-bold text-gray-900 px-2">
-                In Cart: {normalCartItemRef.qty}
+              <span className="text-xs font-bold text-gray-900 px-2 truncate">
+                {activeRoutine ? `In Routine: ` : `In Cart: `}{currentSelectedQty}
               </span>
               <button
                 type="button"
-                onClick={handleStandardAddToCart}
-                disabled={normalCartItemRef.qty >= activeVariant.countInStock}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white w-10 py-1.5 text-sm font-black disabled:bg-gray-200 disabled:text-gray-400 transition-colors"
+                onClick={handleWorkspaceQtyIncrement}
+                disabled={remainingLiveStock === 0}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white w-10 py-1.5 text-sm font-black disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors cursor-pointer select-none"
               >
                 +
               </button>
@@ -139,23 +195,38 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
           ) : (
             <button
               type="button"
-              onClick={handleStandardAddToCart}
-              disabled={activeVariant.countInStock === 0}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs py-2 rounded-lg font-bold uppercase tracking-wider disabled:bg-gray-200 disabled:text-gray-400 transition-colors shadow-2xs"
+              onClick={activeRoutine ? handleWorkspaceQtyIncrement : handlePureAddToCart}
+              disabled={activeVariant.countInStock === 0 || remainingLiveStock === 0}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs py-2 rounded-lg font-bold uppercase tracking-wider disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors shadow-2xs cursor-pointer"
             >
-              {activeVariant.countInStock > 0 ? '🛒 Add to Cart' : 'Out of Stock'}
+              {activeVariant.countInStock > 0 
+                ? (remainingLiveStock > 0 
+                    ? (activeRoutine ? `➕ Add to ${activeRoutine}` : '🛒 Add to Cart') 
+                    : 'Max Reached')
+                : 'Out of Stock'
+              }
             </button>
           )}
 
-          {/* DUMB EMITTER TRIGGER BUTTON: Forwards modal logic exclusively to parent page container */}
-          <button
-            type="button"
-            onClick={() => onOpenRoutineModal(product, selectedVariantName)}
-            disabled={activeVariant.countInStock === 0}
-            className="w-full bg-white border border-gray-400 hover:border-gray-900 text-gray-900 text-xs py-2 rounded-lg font-bold uppercase tracking-wider disabled:opacity-40 transition-colors shadow-3xs"
-          >
-            📂 Add Routine
-          </button>
+          {activeRoutine ? (
+            <button
+              type="button"
+              onClick={handlePureAddToCart}
+              disabled={remainingLiveStock === 0}
+              className="w-full bg-gray-900 hover:bg-black text-white text-xs py-2 rounded-lg font-bold uppercase tracking-wider disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-3xs cursor-pointer"
+            >
+              🛒 Buy Outside Routine
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenRoutineModal(product, selectedVariantName)}
+              disabled={activeVariant.countInStock === 0}
+              className="w-full bg-white border border-gray-400 hover:border-gray-900 text-gray-900 text-xs py-2 rounded-lg font-bold uppercase tracking-wider disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-3xs cursor-pointer"
+            >
+              📂 Add Routine
+            </button>
+          )}
         </div>
 
       </div>
