@@ -4,8 +4,10 @@ import React, { useContext, useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { CartContext } from '../context/CartContext';
+import { ToastContext } from '../context/ToastContext';
 
 const Cart = () => {
+  const { showConfirm } = useContext(ToastContext);
   const {
     activeRoutine,
     cartItems,
@@ -14,7 +16,8 @@ const Cart = () => {
     toggleItemSelection,
     addToCart,         
     addToRoutine,      
-    removeFromContext
+    removeFromContext,
+    clearVisibleWorkspaceCartOnly // Bring in the bulk engine function
   } = useContext(CartContext);
 
   const navigate = useNavigate();
@@ -32,18 +35,17 @@ const Cart = () => {
     };
     
     fetchMasterCatalogRef();
-    // Multi-user state mitigation: Poll master stock thresholds automatically every 5.5 seconds
     const concurrencyInterval = setInterval(fetchMasterCatalogRef, 5500);
     return () => clearInterval(concurrencyInterval);
   }, []);
 
-  // Helper to rebuild matching product structures with complete variants matrices
   const buildProductPayload = (item) => {
     const originalMasterProduct = globalCatalog.find(p => p._id === item.product);
     
     return {
       ...item,
       _id: item.product,
+      brand: originalMasterProduct?.brand || item.brand || '', // Extract brand meta properties cleanly
       variants: originalMasterProduct?.variants || item.rawVariants || [
         {
           name: item.variantName,
@@ -72,7 +74,7 @@ const Cart = () => {
     if (!targetVariant) return;
 
     if (targetVariant.countInStock === 0) {
-      alert(`Sorry, "${item.name}" (${newVariantName}) is currently out of stock.`);
+      alert("no stock");
       return;
     }
 
@@ -125,7 +127,7 @@ const Cart = () => {
 
     if (variantTotalAllocatedOutsideThisContext + computedValue > activeVariantSpecs.countInStock) {
       computedValue = Math.max(1, activeVariantSpecs.countInStock - variantTotalAllocatedOutsideThisContext);
-      alert(`Adjusted input to max viable ceiling: ${computedValue} units.`);
+      alert(`Multi-User Allocation Limit Enforced: Adjusted input to max viable ceiling (${computedValue} units).`);
     }
 
     if (activeRoutine) {
@@ -146,22 +148,29 @@ const Cart = () => {
     }
   };
 
-  // WORKSPACE CLEARANCE ENGINE: Removes all products currently visible in the active workspace
-  const handleClearCartWorkspace = () => {
+  const handleClearCartWorkspace = async () => {
     const message = activeRoutine 
       ? `Clear all products from the "${activeRoutine}" routine workspace?`
       : 'Are you sure you want to clear all standalone items from your shopping cart?';
 
-    if (!window.confirm(message)) return;
+    const isConfirmed = await showConfirm(message);
+    if (!isConfirmed) return;
 
-    // Remove every item currently displayed in the visibleCartItems list
-    visibleCartItems.forEach((item) => {
-      removeFromContext(item.product, item.variantName, item.routineName || 'normal');
-    });
+    if (activeRoutine) {
+      clearVisibleWorkspaceCartOnly(activeRoutine);
+    } else {
+      clearVisibleWorkspaceCartOnly(null);
+    }
   };
 
+  const displayedCartItems = visibleCartItems.filter((item) => {
+    const productData = buildProductPayload(item);
+    const activeVariantSpecs = productData.variants?.find(v => v.name === item.variantName) || item;
+    return activeVariantSpecs.countInStock > 0;
+  });
+
   const handleSecureCheckoutHandler = () => {
-    if (visibleCartItems.length === 0) {
+    if (displayedCartItems.length === 0) {
       alert('Your cart is empty.');
       return;
     }
@@ -197,7 +206,7 @@ const Cart = () => {
         )}
       </div>
 
-      {visibleCartItems.length === 0 ? (
+      {displayedCartItems.length === 0 ? (
         <div className="text-center py-16 bg-white border border-dashed border-gray-300 rounded-2xl max-w-2xl mx-auto p-6 shadow-xs animate-pop">
           <p className="text-gray-700 text-sm font-bold">
             {activeRoutine ? `No products selected from "${activeRoutine}" routine` : 'Your shopping cart is currently empty'}
@@ -208,8 +217,17 @@ const Cart = () => {
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Header Labels for Grid View */}
+          <div className="hidden md:grid grid-cols-12 gap-4 px-4 text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-2 text-center">
+            <div className="col-span-4 text-left">Product Details</div>
+            <div className="col-span-2">Size / Variant</div>
+            <div className="col-span-2">Price</div>
+            <div className="col-span-2">Quantity</div>
+            <div className="col-span-2 text-right pr-4">Actions</div>
+          </div>
+
           <div className="grid grid-cols-1 gap-4">
-            {visibleCartItems.map((item, index) => {
+            {displayedCartItems.map((item, index) => {
               const currentContext = item.routineName || 'normal';
               const itemKey = `${item.product}-${item.variantName}-${currentContext}-${item.userId || 'guest'}`;
               const isSelected = selectedItems.includes(itemKey);
@@ -225,8 +243,8 @@ const Cart = () => {
               const hasDiscount = currentDiscountPct > 0;
 
               const variantTotalAllocated = cartItems
-                .filter(x => x.product === item.product && x.variantName === item.variantName)
-                .reduce((acc, x) => acc + x.qty, 0);
+                .filter(itemX => itemX.product === item.product && itemX.variantName === item.variantName)
+                .reduce((acc, itemX) => acc + itemX.qty, 0);
 
               const currentRemainingLiveStock = Math.max(0, activeVariantSpecs.countInStock - variantTotalAllocated);
 
@@ -234,9 +252,10 @@ const Cart = () => {
                 <div
                   key={itemKey}
                   style={{ animationDelay: `${index * 40}ms` }}
-                  className="bg-white border border-gray-300 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 shadow-2xs animate-row hover:shadow-sm transition-all duration-200"
+                  className="bg-white border border-gray-300 rounded-xl p-4 grid grid-cols-12 items-center gap-4 shadow-2xs animate-row hover:shadow-sm transition-all duration-200"
                 >
-                  <div className="flex items-center gap-4 w-full md:w-2/5 min-w-[280px]">
+                  {/* SECTOR 1: CHECKBOX & METADATA OVERLAYS */}
+                  <div className="col-span-12 md:col-span-4 flex items-center gap-4 w-full min-w-0">
                     <input
                       type="checkbox"
                       checked={isSelected}
@@ -251,17 +270,22 @@ const Cart = () => {
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-left">
-                      <h3 className="text-gray-900 text-sm font-bold truncate max-w-[200px] md:max-w-[240px]">
-                        {item.name}
-                      </h3>
+                    <div className="truncate text-left min-w-0 flex-grow">
+                      {/* FIXED: Added dynamic brand reference ledger label above the core title name */}
+                      {liveProductContextRef.brand && (
+                        <span className="block font-semibold text-[11px] text-emerald-600 uppercase tracking-wider mb-0.5">
+                          {liveProductContextRef.brand}
+                        </span>
+                      )}
+                      <h3 className="text-gray-900 text-sm font-bold truncate">{item.name}</h3>
                       <p className={`text-[10px] ${currentRemainingLiveStock === 0 ? 'text-amber-600 font-extrabold' : 'text-gray-500 font-semibold'} uppercase mt-0.5 tracking-wide`}>
-                        {currentRemainingLiveStock === 0 ? '⚠️ No Extra Stock Available' : `Stock Available: ${currentRemainingLiveStock}`}
+                        {currentRemainingLiveStock === 0 ? '⚠️ No Stock' : `Stock: ${currentRemainingLiveStock}`}
                       </p>
                     </div>
                   </div>
 
-                  <div className="w-full md:w-auto flex-1 min-w-[130px]">
+                  {/* SECTOR 2: IN-LINE VARIANT SELECTOR */}
+                  <div className="col-span-6 md:col-span-2 w-full">
                     <div className="relative border border-gray-300 rounded-lg bg-white">
                       <select
                         value={item.variantName}
@@ -276,11 +300,13 @@ const Cart = () => {
                     </div>
                   </div>
 
-                  <div className="w-full md:w-auto flex flex-row md:flex-col items-center justify-between md:justify-center gap-1 min-w-[140px] bg-gray-50 md:bg-transparent p-2 md:p-0 rounded-lg">
+                  {/* SECTOR 3: COSTS */}
+                  <div className="col-span-6 md:col-span-2 text-center w-full bg-gray-50 md:bg-transparent py-2 md:py-0 rounded-lg">
                     <span className="text-green-700 font-black text-sm md:text-base">₹{sellingPriceValue}</span>
                   </div>
 
-                  <div className="w-full md:w-auto flex items-center justify-between md:justify-center gap-2 min-w-[110px]">
+                  {/* SECTOR 4: STEPPERS */}
+                  <div className="col-span-6 md:col-span-2 flex items-center justify-center gap-2 w-full">
                     <button
                       type="button"
                       onClick={() => handleQuantityStepButton(item, 'decrement')}
@@ -305,7 +331,8 @@ const Cart = () => {
                     </button>
                   </div>
 
-                  <div className="w-full md:w-auto flex justify-end md:justify-center flex-shrink-0">
+                  {/* SECTOR 5: REMOVE */}
+                  <div className="col-span-6 md:col-span-2 flex justify-end w-full">
                     <button
                       type="button"
                       onClick={() => removeFromContext(item.product, item.variantName, currentContext)}
@@ -319,6 +346,7 @@ const Cart = () => {
             })}
           </div>
 
+          {/* LOWER INTERACTION CONTROLS BAR */}
           <div className="flex flex-col items-center gap-4 mt-8 pt-6 border-t border-gray-200 animate-pop">
             <div className="flex flex-wrap justify-center gap-3">
               <button type="button" onClick={() => navigate('/browse')} className="text-gray-700 bg-white border border-gray-300 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold hover:bg-gray-50 transition-colors cursor-pointer">+ Add More Products</button>

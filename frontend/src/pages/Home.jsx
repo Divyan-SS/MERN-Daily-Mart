@@ -8,7 +8,7 @@ import ProductCard from '../components/ProductCard';
 import { CartContext } from '../context/CartContext';
 
 const Home = () => {
-  const { routinesList, addToRoutine } = useContext(CartContext);
+  const { routinesList, addToRoutine, cartItems, activeRoutine } = useContext(CartContext);
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,7 +70,6 @@ const Home = () => {
       newRoutineName.trim()
     );
 
-    // FIXED: Alert window notification removed completely for workspace fluid cohesion
     closeRoutineModal();
   };
 
@@ -84,7 +83,6 @@ const Home = () => {
       routineName
     );
 
-    // FIXED: Alert window notification removed completely for workspace fluid cohesion
     closeRoutineModal();
   };
 
@@ -249,7 +247,7 @@ const Home = () => {
               backgroundColor: 'rgba(0,0,0,0.4)',
               display: 'flex',
               alignItems: 'center',
-              justify: 'center',
+              justifyContent: 'center', 
               zIndex: 9999999,
               padding: '16px',
               backdropFilter: 'blur(2px)',
@@ -263,7 +261,7 @@ const Home = () => {
                 transform: 'none',
                 transition: 'none',
               }}
-              className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 text-left"
+              className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 text-left animate-fade"
             >
               <div className="pb-1">
                 <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight">
@@ -345,6 +343,30 @@ const Home = () => {
           </div>,
           document.body
         )}
+
+      {/* Floating Go to Cart button */}
+      {(() => {
+        const normalCartItems = cartItems?.filter(item => !item.routineName) || [];
+        const normalItemsQty = normalCartItems.reduce((acc, item) => acc + item.qty, 0);
+        const normalItemsPrice = normalCartItems.reduce((acc, item) => acc + item.price * item.qty, 0);
+        
+        if (normalItemsQty === 0) return null;
+        
+        return (
+          <div className="fixed bottom-6 right-6 z-40 animate-fade">
+            <Link
+              to="/cart"
+              className="flex items-center gap-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider py-3.5 px-6 rounded-full shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 group border-2 border-white/20"
+            >
+              <span className="text-sm group-hover:animate-bounce">🛒</span>
+              <span>Go to Cart ({normalItemsQty})</span>
+              <span className="bg-emerald-800 text-[10px] py-1 px-2.5 rounded-full font-black text-emerald-100">
+                ₹{normalItemsPrice.toFixed(2)}
+              </span>
+            </Link>
+          </div>
+        );
+      })()}
     </div>
   );
 };

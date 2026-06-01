@@ -113,6 +113,12 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
 
       {/* BODY CONTENT */}
       <div className="p-4 flex flex-col flex-grow text-center border-t border-gray-100">
+        
+        {/* BRAND LEDGER BADGE METADATA */}
+        <span className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5 truncate max-w-full">
+          {product.brand || 'Store Brand'}
+        </span>
+
         <h3 className="text-gray-900 text-sm font-bold mb-2.5 truncate">
           {product.name}
         </h3>
@@ -122,7 +128,14 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
           <div className="relative border border-gray-300 rounded bg-white">
             <select
               value={selectedVariantName}
-              onChange={(e) => setSelectedVariantName(e.target.value)}
+              onChange={(e) => {
+                const selectedVal = e.target.value;
+                const v = product.variants?.find((varItem) => varItem.name === selectedVal);
+                if (v && v.countInStock === 0) {
+                  alert("no stock");
+                }
+                setSelectedVariantName(selectedVal);
+              }}
               className="w-full py-1.5 text-xs text-center bg-transparent appearance-none outline-none font-bold text-gray-700 cursor-pointer"
               style={{ textAlignLast: 'center' }}
             >
@@ -161,7 +174,7 @@ const ProductCard = ({ product, onOpenRoutineModal }) => {
           </span>
         </div>
 
-        {/* RATINGS LABELS (FIXED: Default values removed seamlessly) */}
+        {/* RATINGS LABELS */}
         <div className="flex items-center justify-center gap-1 mb-4 text-xs text-amber-500 font-bold">
           <span>★</span>
           <span className="text-gray-700 text-[11px] font-semibold">

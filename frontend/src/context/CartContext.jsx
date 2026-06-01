@@ -1,20 +1,18 @@
 // frontend/src/context/CartContext.jsx
-import React, { createContext, useState, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useContext } from 'react';
+import axios from 'axios';
+import { AuthContext } from './AuthContext';
 
 export const CartContext = createContext();
 
 export const CartProvider = ({ children }) => {
-  // Main centralized database repository containing all items
+  const { userInfo } = useContext(AuthContext);
+
   const [cartItems, setCartItems] = useState(
     localStorage.getItem('cartItems') ? JSON.parse(localStorage.getItem('cartItems')) : []
   );
 
-  // Registry tracking unique custom routine name categories
-  const [routinesList, setRoutinesList] = useState(
-    localStorage.getItem('routinesList') ? JSON.parse(localStorage.getItem('routinesList')) : []
-  );
-
-  // GLOBAL WORKSPACE CONTROLLER: Tracks whether the user is in normal shopping or editing a routine
+  const [routinesList, setRoutinesList] = useState([]);
   const [activeRoutine, setActiveRoutine] = useState(null);
 
   const [shippingAddress, setShippingAddress] = useState(
@@ -24,7 +22,74 @@ export const CartProvider = ({ children }) => {
   const [paymentMethod, setPaymentMethod] = useState('PayPal');
   const [selectedItems, setSelectedItems] = useState([]);
 
-  // Sync checkboxes securely using explicit layout composite keys
+  // AUTHENTICATION SYNCHRONIZER LOOP: Fetches backend routing targets matching precisely the logged-in token profile
+  useEffect(() => {
+    const fetchUserIsolatedRoutines = async () => {
+      if (!userInfo || !userInfo.token) {
+        setRoutinesList([]);
+        return;
+      }
+      try {
+        const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+        const { data } = await axios.get('/api/routines', config);
+        
+        setRoutinesList(data.map(r => r.name));
+        
+        let integratedItems = [...cartItems];
+        data.forEach(routine => {
+          if (routine && routine.items) {
+            routine.items.forEach(item => {
+              // FIXED: Added safe optional chaining logic check to completely bypass initialization crashes on blank databases
+              if (!item || !item.product) return;
+              
+              const productId = item.product._id || item.product;
+              const lookForDuplicateIndex = integratedItems.findIndex(
+                x => x.product === productId && x.variantName === item.variantName && x.routineName === routine.name
+              );
+              
+              const newItemPayload = {
+                product: productId,
+                name: item.product.name || item.name || 'Grocery Product',
+                image: item.product.image || item.image || '',
+                price: item.price,
+                variantName: item.variantName,
+                countInStock: item.product.variants?.find(v => v.name === item.variantName)?.countInStock || item.qty || 10,
+                qty: item.qty,
+                gst: item.product.gst || item.gst || 0,
+                routineName: routine.name
+              };
+              
+              if (lookForDuplicateIndex !== -1) {
+                integratedItems[lookForDuplicateIndex] = newItemPayload;
+              } else {
+                integratedItems.push(newItemPayload);
+              }
+            });
+          }
+        });
+        setCartItems(integratedItems);
+        localStorage.setItem('cartItems', JSON.stringify(integratedItems));
+      } catch (err) {
+        console.error('Multi-User Sync Error: Custom folder tracking compilation failed:', err.message);
+      }
+    };
+
+    fetchUserIsolatedRoutines();
+  }, [userInfo]);
+
+  // SECURITY LEAK MONITOR: Flushes active workspace frames instantly if a logout event is detected
+  useEffect(() => {
+    const clearSessionCacheOnSignout = () => {
+      setCartItems([]);
+      setRoutinesList([]);
+      setSelectedItems([]);
+      setActiveRoutine(null);
+      localStorage.removeItem('cartItems');
+    };
+    window.addEventListener('userLogout', clearSessionCacheOnSignout);
+    return () => window.removeEventListener('userLogout', clearSessionCacheOnSignout);
+  }, []);
+
   useEffect(() => {
     setSelectedItems((prev) => {
       const activeKeys = cartItems.map((item) => `${item.product}-${item.variantName}-${item.routineName || 'normal'}`);
@@ -32,20 +97,21 @@ export const CartProvider = ({ children }) => {
     });
   }, [cartItems]);
 
-  const createEmptyRoutine = (routineName) => {
-    if (!routineName || routineName.trim() === '') return;
+  const createEmptyRoutine = async (routineName) => {
+    if (!routineName || routineName.trim() === '' || !userInfo) return;
     const sanitizedName = routineName.trim();
 
     if (!routinesList.includes(sanitizedName)) {
-      setRoutinesList((prevList) => {
-        const updatedList = [...prevList, sanitizedName];
-        localStorage.setItem('routinesList', JSON.stringify(updatedList));
-        return updatedList;
-      });
+      try {
+        const config = { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` } };
+        await axios.post('/api/routines', { name: sanitizedName, items: [] }, config);
+        setRoutinesList((prev) => [...prev, sanitizedName]);
+      } catch (err) {
+        alert(err.response?.data?.message || err.message);
+      }
     }
   };
 
-  // Case 1: 🛒 Add To Cart -> Stored with routineName = null (Temporary single purchase)
   const addToCart = (product, variantName, qty) => {
     const variant = product.variants.find((v) => v.name === variantName);
     if (!variant) return;
@@ -58,7 +124,8 @@ export const CartProvider = ({ children }) => {
       variantName: variantName,
       countInStock: variant.countInStock,
       qty: Number(qty),
-      routineName: null // Single purchase trace marker
+      gst: product.gst || 0,
+      routineName: null 
     };
 
     const existItemIndex = cartItems.findIndex(
@@ -81,18 +148,9 @@ export const CartProvider = ({ children }) => {
     localStorage.setItem('cartItems', JSON.stringify(newCartItems));
   };
 
-  // Case 2: 📂 Add Routine -> Re-declared cleanly with valid references to completely stop crashes
-  const addToRoutine = (product, variantName, qty, targetRoutineName) => {
-    if (!targetRoutineName || targetRoutineName.trim() === '') return;
+  const addToRoutine = async (product, variantName, qty, targetRoutineName) => {
+    if (!targetRoutineName || targetRoutineName.trim() === '' || !userInfo) return;
     const sanitizedRoutineName = targetRoutineName.trim();
-
-    if (!routinesList.includes(sanitizedRoutineName)) {
-      setRoutinesList((prevList) => {
-        const updatedList = [...prevList, sanitizedRoutineName];
-        localStorage.setItem('routinesList', JSON.stringify(updatedList));
-        return updatedList;
-      });
-    }
 
     const variant = product.variants.find((v) => v.name === variantName);
     if (!variant) return;
@@ -105,10 +163,10 @@ export const CartProvider = ({ children }) => {
       variantName: variantName,
       countInStock: variant.countInStock,
       qty: Number(qty),
+      gst: product.gst || 0,
       routineName: sanitizedRoutineName
     };
 
-    // STRICT COMPOSITE CHECK: Locks lookup precisely onto targeted layout contexts
     const existItemIndex = cartItems.findIndex(
       (x) => x.product === newRoutineItem.product && 
              x.variantName === newRoutineItem.variantName && 
@@ -121,33 +179,54 @@ export const CartProvider = ({ children }) => {
       if (existItemIndex !== -1) newCartItems.splice(existItemIndex, 1);
     } else {
       if (existItemIndex !== -1) {
-        // FIXED: Replaced 'exactMatchIndex' reference error block with the validated local 'existItemIndex'
         newCartItems[existItemIndex] = { ...newCartItems[existItemIndex], qty: Number(qty) };
       } else {
         newCartItems.push(newRoutineItem);
       }
     }
 
-    setCartItems(newCartItems);
-    localStorage.setItem('cartItems', JSON.stringify(newCartItems));
+    try {
+      const config = { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` } };
+      const itemsToSync = newCartItems
+        .filter(item => item.routineName === sanitizedRoutineName)
+        .map(item => ({
+          product: item.product,
+          variantName: item.variantName,
+          qty: item.qty,
+          price: item.price
+        }));
+
+      await axios.post('/api/routines', { name: sanitizedRoutineName, items: itemsToSync }, config);
+      
+      setCartItems(newCartItems);
+      localStorage.setItem('cartItems', JSON.stringify(newCartItems));
+      if (!routinesList.includes(sanitizedRoutineName)) {
+        setRoutinesList(prev => [...prev, sanitizedRoutineName]);
+      }
+    } catch (err) {
+      alert(`Database Synchronization Error: ${err.response?.data?.message || err.message}`);
+    }
   };
 
-  // ATOMIC WORKSPACE CLEARANCE ENGINE: Wipes page rows instantly via single transactional filter operations
-  const clearVisibleWorkspaceCartOnly = (targetRoutineName) => {
+  const clearVisibleWorkspaceCartOnly = async (targetRoutineName) => {
     const cleanRoutineName = targetRoutineName || null;
-
-    // Executes dynamic bulk filtering across the structural dataset array
     const remainingItems = cartItems.filter((item) => item.routineName !== cleanRoutineName);
+
+    if (cleanRoutineName && userInfo) {
+      try {
+        const config = { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` } };
+        await axios.post('/api/routines', { name: cleanRoutineName, items: [] }, config);
+      } catch (err) {
+        console.error(err.message);
+      }
+    }
 
     setCartItems(remainingItems);
     localStorage.setItem('cartItems', JSON.stringify(remainingItems));
-    
-    // Reset selection checklist vectors corresponding to this layout canvas context
     const contextTag = targetRoutineName || 'normal';
     setSelectedItems((prev) => prev.filter((key) => !key.includes(`-${contextTag}`)));
   };
 
-  // BUG 1 ENGINE RESOLUTION: Safely appends target routine metrics over to the standard cart line items
   const checkoutEntireRoutine = (targetRoutineName) => {
     const routineItems = cartItems.filter((item) => item.routineName === targetRoutineName);
     if (routineItems.length === 0) return;
@@ -160,16 +239,11 @@ export const CartProvider = ({ children }) => {
       );
 
       if (existingNormalIndex !== -1) {
-        // Quantities merge safely without overwriting other structural fields
         const blendedQty = newCartItems[existingNormalIndex].qty + item.qty;
         const boundedQty = Math.min(blendedQty, item.countInStock);
         newCartItems[existingNormalIndex].qty = boundedQty;
       } else {
-        // Appends pristine detached record copy matching standard shopping conventions
-        newCartItems.push({
-          ...item,
-          routineName: null
-        });
+        newCartItems.push({ ...item, routineName: null });
       }
     });
 
@@ -177,36 +251,66 @@ export const CartProvider = ({ children }) => {
     localStorage.setItem('cartItems', JSON.stringify(newCartItems));
   };
 
-  const removeFromContext = (id, variantName, targetContext) => {
+  const removeFromContext = async (id, variantName, targetContext) => {
     const sanitizedContext = targetContext === 'normal' ? null : targetContext;
     const newCartItems = cartItems.filter(
       (x) => !(x.product === id && x.variantName === variantName && x.routineName === sanitizedContext)
     );
+
+    if (sanitizedContext && userInfo) {
+      try {
+        const config = { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` } };
+        const itemsToSync = newCartItems
+          .filter(item => item.routineName === sanitizedContext)
+          .map(item => ({
+            product: item.product,
+            variantName: item.variantName,
+            qty: item.qty,
+            price: item.price
+          }));
+        await axios.post('/api/routines', { name: sanitizedContext, items: itemsToSync }, config);
+      } catch (err) {
+        console.error(err.message);
+      }
+    }
+
     setCartItems(newCartItems);
     localStorage.setItem('cartItems', JSON.stringify(newCartItems));
   };
 
-  const deleteEntireRoutineGroup = (targetRoutineName) => {
-    setRoutinesList((prevList) => {
-      const updatedList = prevList.filter((r) => r !== targetRoutineName);
-      localStorage.setItem('routinesList', JSON.stringify(updatedList));
-      return updatedList;
-    });
+  const deleteEntireRoutineGroup = async (targetRoutineName) => {
+    if (!userInfo) return;
+    try {
+      const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+      const { data: allRoutines } = await axios.get('/api/routines', config);
+      const targetMatchDoc = allRoutines.find(r => r.name === targetRoutineName);
+      
+      if (targetMatchDoc) {
+        await axios.delete(`/api/routines/${targetMatchDoc._id}`, config);
+      }
 
-    setCartItems((prevItems) => {
-      const remainingItems = prevItems.filter((item) => item.routineName !== targetRoutineName);
-      localStorage.setItem('cartItems', JSON.stringify(remainingItems));
-      return remainingItems;
-    });
+      setRoutinesList((prev) => prev.filter((r) => r !== targetRoutineName));
+      setCartItems((prev) => {
+        const remaining = prev.filter((item) => item.routineName !== targetRoutineName);
+        localStorage.setItem('cartItems', JSON.stringify(remaining));
+        return remaining;
+      });
 
-    if (activeRoutine === targetRoutineName) {
-      setActiveRoutine(null);
+      if (activeRoutine === targetRoutineName) setActiveRoutine(null);
+    } catch (err) {
+      alert(`Failed to delete routine cloud map configuration: ${err.message}`);
     }
   };
 
   const clearCart = () => {
     setCartItems([]);
     localStorage.removeItem('cartItems');
+  };
+
+  const clearNormalCart = () => {
+    const remaining = cartItems.filter((item) => item.routineName);
+    setCartItems(remaining);
+    localStorage.setItem('cartItems', JSON.stringify(remaining));
   };
 
   const discardSelectedProducts = (currentContext) => {
@@ -235,15 +339,47 @@ export const CartProvider = ({ children }) => {
     setPaymentMethod(method);
   };
 
-  // DYNAMIC FILTER ENGINE: Computes current view rows based on active workspace state
   const visibleCartItems = activeRoutine 
     ? cartItems.filter((item) => item.routineName === activeRoutine)
     : cartItems.filter((item) => !item.routineName);
 
-  // Dynamic Invoice Price Calculations driven entirely by visible cart rows
   const itemsPrice = visibleCartItems.reduce((acc, item) => acc + item.price * item.qty, 0);
-  const shippingPrice = itemsPrice > 100 || itemsPrice === 0 ? 0 : 10;
-  const taxPrice = Number((0.15 * itemsPrice).toFixed(2));
+  
+  // Calculate delivery charge based on the distance matrix:
+  // 0-2 km: Free
+  // 2-5 km: ₹10 - ₹20
+  // 5-8 km: ₹20 - ₹40
+  // 8-10 km: ₹40 - ₹60
+  // Above 10 km: actual cost (₹60 + ₹15/km surcharge)
+  const getDistance = () => {
+    try {
+      const loc = localStorage.getItem('deliveryLocation');
+      if (loc) {
+        const parsed = JSON.parse(loc);
+        return Number(parsed.distance) || 0;
+      }
+    } catch (e) {}
+    return 0;
+  };
+  const distance = getDistance();
+
+  const calculateShipping = (dist) => {
+    if (dist <= 2) return 0;
+    if (dist <= 5) return Math.round(10 + ((dist - 2) / 3) * 10);
+    if (dist <= 8) return Math.round(20 + ((dist - 5) / 3) * 20);
+    if (dist <= 10) return Math.round(40 + ((dist - 8) / 2) * 20);
+    return Math.round(60 + (dist - 10) * 15);
+  };
+
+  const shippingPrice = itemsPrice === 0 ? 0 : calculateShipping(distance);
+
+  // Calculate GST dynamically from each item's specific rate (0%, 5%, 18%, 28%)
+  const taxPrice = Number(
+    visibleCartItems.reduce((acc, item) => {
+      const itemGst = item.gst || 0;
+      return acc + (item.price * item.qty * itemGst) / 100;
+    }, 0).toFixed(2)
+  );
 
   return (
     <CartContext.Provider
@@ -273,6 +409,7 @@ export const CartProvider = ({ children }) => {
         saveShippingAddress,
         savePaymentMethod,
         clearCart,
+        clearNormalCart,
       }}
     >
       {children}

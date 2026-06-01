@@ -2,9 +2,11 @@
 import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import { AuthContext } from '../context/AuthContext';
+import { ToastContext } from '../context/ToastContext';
 
 const AdminProducts = () => {
   const { userInfo } = useContext(AuthContext);
+  const { showConfirm } = useContext(ToastContext);
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,6 +20,7 @@ const AdminProducts = () => {
   const [description, setDescription] = useState('');
   const [image, setImage] = useState('');
   const [rating, setRating] = useState(0); 
+  const [gst, setGst] = useState(0);
 
   const [variantName, setVariantName] = useState('');
   const [variantPrice, setVariantPrice] = useState('');
@@ -25,7 +28,6 @@ const AdminProducts = () => {
   const [variantStock, setVariantStock] = useState('');
   const [variantsList, setVariantsList] = useState([]);
 
-  // VARIANT EDIT ENGINE TRACKER STATES
   const [isEditingVariant, setIsEditingVariant] = useState(false);
   const [editingVariantIndex, setEditingVariantIndex] = useState(null);
 
@@ -51,10 +53,8 @@ const AdminProducts = () => {
     }
 
     const sPrice = Number(variantPrice);
-    // CRITERIA RULE: If original price input is empty, fallback directly to match active selling price
     const oPrice = variantOriginalPrice !== '' ? Number(variantOriginalPrice) : sPrice;
 
-    // VALIDATION GUARD BOUNDS LIMIT: Enforce that original price cannot fall below current retail selling price
     if (oPrice < sPrice) {
       return alert('⚠️ Pricing Boundary Alert: Original Price must be greater than or equal to the Selling Price.');
     }
@@ -67,18 +67,15 @@ const AdminProducts = () => {
     };
 
     if (isEditingVariant) {
-      // Replace the active variant node block at its monitored position array index cleanly
       const updatedList = [...variantsList];
       updatedList[editingVariantIndex] = compiledVariant;
       setVariantsList(updatedList);
       setIsEditingVariant(false);
       setEditingVariantIndex(null);
     } else {
-      // Append freshly initialized staging node onto array block layout directly
       setVariantsList([...variantsList, compiledVariant]);
     }
 
-    // Reset isolated entry field controllers smoothly
     setVariantName('');
     setVariantPrice('');
     setVariantOriginalPrice('');
@@ -88,12 +85,10 @@ const AdminProducts = () => {
   const startEditVariantHandler = (index) => {
     const targetVariant = variantsList[index];
     setIsEditingVariant(true);
-    editingVariantIndex === index ? null : setEditingVariantIndex(index);
+    setEditingVariantIndex(index);
 
-    // Populate localized form controller strings matching targeted item state data
     setVariantName(targetVariant.name);
     setVariantPrice(targetVariant.price);
-    // If original price matches selling price perfectly, display it as empty string so it remains cleanly optional
     setVariantOriginalPrice(targetVariant.originalPrice === targetVariant.price ? '' : targetVariant.originalPrice);
     setVariantStock(targetVariant.countInStock || 0);
   };
@@ -114,6 +109,18 @@ const AdminProducts = () => {
     setVariantsList(variantsList.filter((_, i) => i !== index));
   };
 
+  const handleCategoryChange = (val) => {
+    setCategory(val);
+    const catLower = val.trim().toLowerCase();
+    if (catLower === 'fruits & vegetables') {
+      setGst(0);
+    } else if (catLower === 'dairy & milk products' || catLower === 'kitchen essentials') {
+      setGst(5);
+    } else if (catLower === 'personal care products' || catLower === 'home essentials') {
+      setGst(18);
+    }
+  };
+
   const startCreateHandler = () => {
     setIsEditing(true);
     setEditId(null);
@@ -124,6 +131,7 @@ const AdminProducts = () => {
     setDescription('');
     setImage('');
     setRating(0); 
+    setGst(0);
     setVariantsList([]);
     cancelVariantEditHandler();
   };
@@ -138,6 +146,7 @@ const AdminProducts = () => {
     setDescription(product.description || '');
     setImage(product.image);
     setRating(product.rating || 0); 
+    setGst(product.gst || 0);
     setVariantsList(product.variants || []);
     cancelVariantEditHandler();
   };
@@ -160,6 +169,7 @@ const AdminProducts = () => {
       description: description || '',
       image,
       rating: Number(rating) || 0, 
+      gst: Number(gst) || 0,
       variants: variantsList,
     };
 
@@ -188,7 +198,8 @@ const AdminProducts = () => {
   };
 
   const deleteProductHandler = async (id) => {
-    if (!window.confirm('Delete this product permanently?')) return;
+    const isConfirmed = await showConfirm('Delete this product permanently?');
+    if (!isConfirmed) return;
 
     try {
       const config = {
@@ -276,7 +287,7 @@ const AdminProducts = () => {
                   required
                   placeholder="Select Category"
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onChange={(e) => handleCategoryChange(e.target.value)}
                   className="w-full border border-gray-300 p-2 text-xs rounded bg-white text-gray-900 font-medium focus:border-emerald-500 outline-none"
                 />
                 <datalist id="categoryList">
@@ -289,39 +300,57 @@ const AdminProducts = () => {
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
-                Catalog Display Rating ({rating || 'Not Rated'} Stars)
-              </label>
-              <div className="flex items-center gap-4 bg-gray-50 border border-gray-300 rounded p-2 h-[38px]">
-                <div className="flex items-center gap-0.5">
-                  {[1, 2, 3, 4, 5].map((starValue) => (
-                    <button
-                      key={starValue}
-                      type="button"
-                      onClick={() => setRating(starValue)}
-                      className={`text-base focus:outline-none cursor-pointer transition-colors ${starValue <= rating ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400'}`}
-                    >
-                      ★
-                    </button>
-                  ))}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
+                  Catalog Display Rating ({rating || 'Not Rated'} Stars)
+                </label>
+                <div className="flex items-center gap-4 bg-gray-50 border border-gray-300 rounded p-2 h-[38px]">
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((starValue) => (
+                      <button
+                        key={starValue}
+                        type="button"
+                        onClick={() => setRating(starValue)}
+                        className={`text-base focus:outline-none cursor-pointer transition-colors ${starValue <= rating ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400'}`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-gray-300">|</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="5"
+                    step="0.1"
+                    placeholder="0.0"
+                    value={rating || ''}
+                    onChange={(e) => {
+                      let inputVal = Number(e.target.value);
+                      if (inputVal > 5) inputVal = 5;
+                      if (inputVal < 0) inputVal = 0;
+                      setRating(inputVal);
+                    }}
+                    className="w-16 bg-white border border-gray-300 text-center text-xs font-bold rounded py-0.5 text-gray-900 outline-none focus:border-emerald-500"
+                  />
                 </div>
-                <span className="text-gray-300">|</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="5"
-                  step="0.1"
-                  placeholder="0.0"
-                  value={rating || ''}
-                  onChange={(e) => {
-                    let inputVal = Number(e.target.value);
-                    if (inputVal > 5) inputVal = 5;
-                    if (inputVal < 0) inputVal = 0;
-                    setRating(inputVal);
-                  }}
-                  className="w-16 bg-white border border-gray-300 text-center text-xs font-bold rounded py-0.5 text-gray-900 outline-none focus:border-emerald-500"
-                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">
+                  GST Rate (%)
+                </label>
+                <select
+                  value={gst}
+                  onChange={(e) => setGst(Number(e.target.value))}
+                  className="w-full border border-gray-300 p-2 text-xs rounded bg-white text-gray-905 font-bold focus:border-emerald-500 outline-none cursor-pointer h-[38px]"
+                >
+                  <option value="0">0% (GST Free)</option>
+                  <option value="5">5% GST</option>
+                  <option value="18">18% GST</option>
+                  <option value="28">28% GST</option>
+                </select>
               </div>
             </div>
 
@@ -374,7 +403,7 @@ const AdminProducts = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] text-red-600 font-bold uppercase tracking-wide mb-1">Original Price (₹)</label>
+                <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Original Price (₹)</label>
                 <input
                   placeholder="Optional (Blank = Selling Price)"
                   type="number"
@@ -408,7 +437,6 @@ const AdminProducts = () => {
                 />
               </div>
 
-              {/* DYNAMIC ACTION LAYOUT CONTROL SWITCH PANEL */}
               <div className="col-span-2 flex gap-2 mt-1">
                 <button
                   type="button"
@@ -429,7 +457,6 @@ const AdminProducts = () => {
               </div>
             </div>
 
-            {/* LIST STORAGE CONTAINER VIEWER */}
             <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
               {variantsList.map((v, i) => {
                 const hasDiscount = v.originalPrice && v.originalPrice > v.price;
@@ -497,7 +524,6 @@ const AdminProducts = () => {
         </form>
       )}
 
-      {/* FOOTER MASTER DATA INVENTORY TABLE DATA GRID CONTAINER */}
       {loading ? (
         <p className="text-center text-xs font-bold text-gray-600 mt-12 animate-pulse">Loading products...</p>
       ) : (
@@ -509,6 +535,7 @@ const AdminProducts = () => {
                 <th className="p-4">Brand</th>
                 <th className="p-4">Product</th>
                 <th className="p-4">Category</th>
+                <th className="p-4 text-center">GST</th>
                 <th className="p-4 text-center">Pack Sizes</th>
                 <th className="p-4 text-center">Actions</th>
               </tr>
@@ -522,6 +549,11 @@ const AdminProducts = () => {
                   <td className="p-4">
                     <span className="bg-gray-50 border border-gray-200 text-gray-700 px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
                       {p.category}
+                    </span>
+                  </td>
+                  <td className="p-4 text-center">
+                    <span className="bg-gray-100 border border-gray-200 text-gray-700 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
+                      {p.gst || 0}%
                     </span>
                   </td>
                   <td className="p-4 text-center text-emerald-700 font-bold">{p.variants?.length || 0}</td>

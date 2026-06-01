@@ -7,6 +7,7 @@ const orderItemSchema = mongoose.Schema({
   image: { type: String, required: true },
   price: { type: Number, required: true },
   variantName: { type: String, required: true },
+  gst: { type: Number, required: true, default: 0 },
   // UPDATED: Captures the custom routine name ("Kids Products", "Office Snacks", or "Normal")
   routineGroupLabel: { type: String, required: true, default: 'Normal' }, 
   product: {
@@ -28,7 +29,14 @@ const orderSchema = mongoose.Schema(
       address: { type: String, required: true },
       city: { type: String, required: true },
       postalCode: { type: String, required: true },
-      country: { type: String, required: true },
+      country: { type: String },
+    },
+    deliveryLocation: {
+      lat: { type: Number },
+      lng: { type: Number },
+      address: { type: String },
+      area: { type: String },
+      distance: { type: Number }
     },
     paymentMethod: {
       type: String,
@@ -74,6 +82,22 @@ const orderSchema = mongoose.Schema(
       default: false,
     },
     deliveredAt: {
+      type: Date,
+    },
+    isOutForDelivery: {
+      type: Boolean,
+      required: true,
+      default: false,
+    },
+    outForDeliveryAt: {
+      type: Date,
+    },
+    isCancelled: {
+      type: Boolean,
+      required: true,
+      default: false,
+    },
+    cancelledAt: {
       type: Date,
     },
     orderType: {

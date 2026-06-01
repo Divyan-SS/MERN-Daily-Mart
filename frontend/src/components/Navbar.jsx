@@ -1,6 +1,7 @@
 // frontend/src/components/Navbar.jsx
 import React, { useState, useEffect, useContext, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { AuthContext } from '../context/AuthContext';
 import { CartContext } from '../context/CartContext';
@@ -15,7 +16,8 @@ const Navbar = () => {
     addToCart, 
     addToRoutine,
     deleteRoutine, 
-    createEmptyRoutine 
+    createEmptyRoutine,
+    checkoutEntireRoutine
   } = useContext(CartContext); 
   const navigate = useNavigate();
   const location = useLocation();
@@ -33,19 +35,231 @@ const Navbar = () => {
   const [confirmDeleteName, setConfirmDeleteName] = useState(null);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
 
+  // LOCAL DROPDOWN SEARCH ENGINE CONTROLLER STATE
+  const [categorySearchTerm, setCategorySearchTerm] = useState('');
+  const [dynamicCategoriesList, setDynamicCategoriesList] = useState([]);
+  const [allProducts, setAllProducts] = useState([]);
+
   const profileRef = useRef(null);
   const routineRef = useRef(null);
   const categoryRef = useRef(null);
   const searchRef = useRef(null);
 
-  const categories = [
+  const [deliveryLocation, setDeliveryLocation] = useState(
+    localStorage.getItem('deliveryLocation')
+      ? JSON.parse(localStorage.getItem('deliveryLocation'))
+      : null
+  );
+  const [showMapModal, setShowMapModal] = useState(false);
+
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const userMarkerRef = useRef(null);
+  const [selectedCoords, setSelectedCoords] = useState(null);
+  const [calculatedDistance, setCalculatedDistance] = useState(null);
+  const [geocodedAddress, setGeocodedAddress] = useState('');
+  const [selectedArea, setSelectedArea] = useState('');
+
+  const martCoords = [11.1085, 77.3411]; // DailyMart Central Hub in Tiruppur
+
+  useEffect(() => {
+    if (showMapModal) {
+      const initTimer = setTimeout(async () => {
+        if (!mapContainerRef.current) return;
+
+        // Southwest: 10.30, 76.90
+        // Northeast: 11.50, 77.95
+        const tiruppurBounds = window.L.latLngBounds(
+          window.L.latLng(10.30, 76.90),
+          window.L.latLng(11.50, 77.95)
+        );
+
+        const map = window.L.map(mapContainerRef.current, {
+          center: martCoords,
+          zoom: 12,
+          minZoom: 10,
+          maxZoom: 18,
+          maxBounds: tiruppurBounds,
+          maxBoundsViscosity: 1.0
+        });
+
+        window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+
+        // Custom icon for Mart (Green)
+        const martIcon = window.L.icon({
+          iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+          shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+          iconSize: [25, 41],
+          iconAnchor: [12, 41],
+          popupAnchor: [1, -34],
+          shadowSize: [41, 41]
+        });
+
+        // Custom icon for User (Red)
+        const userIcon = window.L.icon({
+          iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+          shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+          iconSize: [25, 41],
+          iconAnchor: [12, 41],
+          popupAnchor: [1, -34],
+          shadowSize: [41, 41]
+        });
+
+        // Fixed Mart Marker
+        window.L.marker(martCoords, { icon: martIcon })
+          .addTo(map)
+          .bindPopup('<b>DailyMart Hub (Tiruppur)</b><br>Central Depot Location')
+          .openPopup();
+
+        mapInstanceRef.current = map;
+
+        const handleLocationSelection = async (lat, lng, markerToUpdate) => {
+          const latLng = window.L.latLng(lat, lng);
+          if (!tiruppurBounds.contains(latLng)) {
+            alert("Delivery location must be within Tiruppur District bounds!");
+            return;
+          }
+
+          const dist = (window.L.latLng(martCoords).distanceTo(latLng) / 1000).toFixed(2);
+          setSelectedCoords([lat, lng]);
+          setCalculatedDistance(dist);
+
+          try {
+            const res = await axios.get(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+            if (res.data) {
+              const addr = res.data.address || {};
+              const area = addr.suburb || addr.neighbourhood || addr.village || addr.city_district || addr.town || addr.hamlet || addr.road || '';
+              const finalArea = area || (res.data.display_name ? res.data.display_name.split(',')[0].trim() : '');
+              setSelectedArea(finalArea);
+              
+              const displayAddr = finalArea ? `${finalArea}, Tiruppur` : 'Tiruppur';
+              setGeocodedAddress(displayAddr);
+              if (markerToUpdate) {
+                markerToUpdate.bindPopup(`<b>Delivery Spot</b><br>${displayAddr}`).openPopup();
+              }
+            } else {
+              setGeocodedAddress(`${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+              setSelectedArea('');
+            }
+          } catch {
+            setGeocodedAddress(`${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+            setSelectedArea('');
+          }
+        };
+
+        // Restore previous location if exist
+        if (deliveryLocation) {
+          const prevCoords = [deliveryLocation.lat, deliveryLocation.lng];
+          setSelectedCoords(prevCoords);
+          setCalculatedDistance(deliveryLocation.distance);
+          setGeocodedAddress(deliveryLocation.address || '');
+          setSelectedArea(deliveryLocation.area || '');
+
+          const marker = window.L.marker(prevCoords, { icon: userIcon, draggable: true }).addTo(map);
+          marker.bindPopup(`<b>Your Delivery Point</b><br>${deliveryLocation.address || ''}`).openPopup();
+
+          marker.on('dragend', (e) => {
+            const newPos = e.target.getLatLng();
+            handleLocationSelection(newPos.lat, newPos.lng, marker);
+          });
+
+          userMarkerRef.current = marker;
+          map.setView(prevCoords, 13);
+        }
+
+        map.on('click', (e) => {
+          const { lat, lng } = e.latlng;
+          
+          if (!tiruppurBounds.contains(e.latlng)) {
+            alert("Please select a location inside Tiruppur District TN!");
+            return;
+          }
+
+          if (userMarkerRef.current) {
+            userMarkerRef.current.setLatLng(e.latlng);
+            handleLocationSelection(lat, lng, userMarkerRef.current);
+          } else {
+            const marker = window.L.marker([lat, lng], { icon: userIcon, draggable: true }).addTo(map);
+            userMarkerRef.current = marker;
+            handleLocationSelection(lat, lng, marker);
+            
+            marker.on('dragend', (event) => {
+              const newPos = event.target.getLatLng();
+              handleLocationSelection(newPos.lat, newPos.lng, marker);
+            });
+          }
+        });
+
+      }, 150);
+
+      return () => {
+        clearTimeout(initTimer);
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.remove();
+          mapInstanceRef.current = null;
+        }
+        userMarkerRef.current = null;
+      };
+    }
+  }, [showMapModal, deliveryLocation]);
+
+  const handleConfirmLocation = () => {
+    if (!selectedCoords) {
+      alert("Please select a delivery location on the map first.");
+      return;
+    }
+    const locObj = {
+      lat: selectedCoords[0],
+      lng: selectedCoords[1],
+      address: geocodedAddress || `${selectedCoords[0].toFixed(4)}, ${selectedCoords[1].toFixed(4)}`,
+      area: selectedArea || '',
+      distance: calculatedDistance
+    };
+    localStorage.setItem('deliveryLocation', JSON.stringify(locObj));
+    setDeliveryLocation(locObj);
+    setShowMapModal(false);
+  };
+
+  // Essential store departments with customized, precise contextual emojis
+  const essentialCategories = [
     { label: 'All Products', query: 'All Products', icon: '📦' },
     { label: 'Dairy & Milk Products', query: 'Dairy & Milk Products', icon: '🥛' },
-    { label: 'Home Essentials', query: 'Home Essentials', icon: '🏠' },
-    { label: 'Fruits & Vegetables', query: 'Fruits & Vegetables', icon: '🍎' },
+    { label: 'Home Essentials', query: 'Home Essentials', icon: '🧻' },
+    { label: 'Fruits & Vegetables', query: 'Fruits & Vegetables', icon: '🥦' },
     { label: 'Personal Care Products', query: 'Personal Care Products', icon: '🧼' },
-    { label: 'Kitchen Essentials', query: 'Kitchen Essentials', icon: '🍳' }
+    { label: 'Kitchen Essentials', query: 'Kitchen Essentials', icon: '🧂' }
   ];
+
+  // HYBRID ENGINE FETCH: Grabs master inventory dynamically and cross-compiles admin-defined categories
+  useEffect(() => {
+    const compileStoreCategoriesLayout = async () => {
+      try {
+        const { data } = await axios.get('/api/products');
+        setAllProducts(data);
+        
+        const extractedCategories = [...new Set(data.map(p => p.category).filter(Boolean))];
+
+        const staticQueriesList = essentialCategories.map(c => c.query.toLowerCase());
+        const extraAdminCategories = extractedCategories.filter(
+          catName => !staticQueriesList.includes(catName.toLowerCase())
+        );
+
+        const formattedAdminCategories = extraAdminCategories.map(cat => ({
+          label: cat,
+          query: cat,
+          icon: '🏷️' 
+        }));
+
+        setDynamicCategoriesList(formattedAdminCategories);
+      } catch (err) {
+        console.error('Dynamic layout compilation failed:', err.message);
+      }
+    };
+
+    compileStoreCategoriesLayout();
+  }, [cartItems]); 
 
   useEffect(() => {
     const path = location.pathname;
@@ -66,6 +280,7 @@ const Navbar = () => {
       }
       if (categoryRef.current && !categoryRef.current.contains(event.target)) {
         setShowCategoryDropdown(false);
+        setCategorySearchTerm(''); // Flush category input value smoothly on focus loss
       }
       if (searchRef.current && !searchRef.current.contains(event.target)) {
         setShowSearchDropdown(false);
@@ -101,6 +316,18 @@ const Navbar = () => {
     }
   }, [keyword]);
 
+  const handleCartClick = (e) => {
+    if (activeRoutine) {
+      e.preventDefault();
+      const targetRoutineItems = cartItems.filter((item) => item.routineName === activeRoutine);
+      if (targetRoutineItems.length > 0) {
+        checkoutEntireRoutine(activeRoutine);
+      }
+      setActiveRoutine(null);
+      navigate('/cart');
+    }
+  };
+
   const handleOpenRoutineCart = (routineName) => {
     setShowRoutineDropdown(false);
     setConfirmDeleteName(null);
@@ -111,6 +338,10 @@ const Navbar = () => {
 
   const handleNavTriggerCreateStage = (e) => {
     e.preventDefault();
+    if (!userInfo) {
+      alert('Please sign in to manage or create custom routines.');
+      return;
+    }
     if (!navNewRoutineName.trim()) return;
     if (routinesList.includes(navNewRoutineName.trim())) {
       alert('A routine folder with this name identity already exists.');
@@ -135,10 +366,15 @@ const Navbar = () => {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setShowSearchDropdown(false);
-    navigate(`/browse?selectedProduct=${encodeURIComponent(keyword)}`);
+    navigate(`/search?q=${encodeURIComponent(keyword)}`);
   };
 
   const handleSearchRowQtyMutation = (product, targetVariantSpecs, currentQty, delta) => {
+    if (activeRoutine && !userInfo) {
+      alert('Please log in to alter routine layout states.');
+      return;
+    }
+
     const computedFinalQty = currentQty + delta;
     if (computedFinalQty < 0) return;
     
@@ -173,17 +409,14 @@ const Navbar = () => {
     .filter((item) => (activeRoutine ? item.routineName === activeRoutine : !item.routineName))
     .reduce((acc, item) => acc + item.qty, 0);
 
-  // FIXED BREADCRUMB PARSING MATRIX: Resolves tree duplications on landing parameters
   const buildDynamicBreadcrumbs = () => {
     const searchParams = new URLSearchParams(location.search);
     const categoryParam = searchParams.get('category');
     const selectedProdParam = searchParams.get('selectedProduct');
     const pathSegments = location.pathname.split('/').filter(Boolean);
 
-    // Baseline root configuration array layout
     const crumbTree = [{ label: 'Home', url: '/' }];
 
-    // Safe escape exit: If we are resting purely on the base landing page context, return 'Home' alone immediately
     if (pathSegments.length === 0) {
       return crumbTree;
     }
@@ -207,6 +440,15 @@ const Navbar = () => {
   };
 
   const currentCrumbs = buildDynamicBreadcrumbs();
+
+  // FILTER LOGIC MATRICES: Filter arrays natively against category input parameters
+  const filteredEssentialCategories = essentialCategories.filter(cat => 
+    cat.label.toLowerCase().includes(categorySearchTerm.toLowerCase())
+  );
+
+  const filteredDynamicCategories = dynamicCategoriesList.filter(cat => 
+    cat.label.toLowerCase().includes(categorySearchTerm.toLowerCase())
+  );
 
   return (
     <header className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm font-sans text-gray-700">
@@ -244,7 +486,7 @@ const Navbar = () => {
         </div>
 
         <div className="relative w-full md:max-w-2xl flex-grow mx-2" ref={searchRef}>
-          <div className="group relative flex items-center border border-gray-300 rounded-lg overflow-hidden bg-gray-50 focus-within:ring-1 focus-within:ring-emerald-500 focus-within:border-emerald-500 transition-all">
+          <form onSubmit={handleSearchSubmit} className="group relative flex items-center border border-gray-300 rounded-lg overflow-hidden bg-gray-50 focus-within:ring-1 focus-within:ring-emerald-500 focus-within:border-emerald-500 transition-all">
             <input
               type="text"
               placeholder={activeRoutine ? `Search and append products into "${activeRoutine}" workspace context...` : "Search for groceries, snacks, brands..."}
@@ -253,13 +495,13 @@ const Navbar = () => {
               onFocus={() => keyword.trim() && setShowSearchDropdown(true)}
               className="w-full px-4 py-2 text-sm font-normal text-gray-900 bg-transparent placeholder-gray-400 outline-none"
             />
-            <button type="button" onClick={handleSearchSubmit} className="px-4 text-gray-600 hover:text-emerald-600 group-focus-within:scale-110 transition-transform duration-200 cursor-pointer">
+            <button type="submit" className="px-4 text-gray-600 hover:text-emerald-600 group-focus-within:scale-110 transition-transform duration-200 cursor-pointer">
               🔍
             </button>
-          </div>
+          </form>
 
           {showSearchDropdown && searchResults.length > 0 && (
-            <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-300 rounded-xl shadow-2xl z-50 max-h-[460px] overflow-y-auto p-3 space-y-3 custom-scrollbar animate-dropdown-fade w-full md:w-[740px] md:-left-16">
+            <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-300 rounded-xl shadow-2xl z-50 max-h-[460px] overflow-y-auto p-3 space-y-3 custom-scrollbar animate-dropdown-fade w-full">
               <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider border-b pb-1 mb-1 text-left">Live Search Feature Catalog Matches</div>
               
               {searchResults.map((product) => {
@@ -281,62 +523,164 @@ const Navbar = () => {
                   .filter(item => item.product === product._id && item.variantName === currentSelectedVariantName)
                   .reduce((acc, item) => acc + item.qty, 0);
                 const remainingStock = Math.max(0, activeVariantSpecs.countInStock - variantTotalAllocated);
+                const isOutOfStock = remainingStock === 0;
+
+                // Find related in-stock products as substitutes
+                const substitutes = allProducts.filter((p) => {
+                  if (p._id === product._id) return false;
+                  
+                  // Must have stock
+                  const hasStock = p.variants?.some(v => {
+                    const allocated = cartItems.filter(item => item.product === p._id && item.variantName === v.name).reduce((acc, item) => acc + item.qty, 0);
+                    return v.countInStock > allocated;
+                  });
+                  if (!hasStock) return false;
+
+                  // Match category or name overlap
+                  const sameCategory = p.category && product.category && p.category.toLowerCase() === product.category.toLowerCase();
+                  const nameOverlap = p.name.toLowerCase().split(' ').some(word => 
+                    word.length > 2 && product.name.toLowerCase().includes(word)
+                  );
+                  
+                  return sameCategory || nameOverlap;
+                }).slice(0, 3);
 
                 return (
-                  <div key={product._id} className="bg-gray-50 border border-gray-200 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 hover:border-gray-400 transition-all">
-                    <div className="flex items-center gap-3 w-full sm:w-1/3 truncate">
-                      <img src={product.image} alt="" className="w-11 h-11 object-contain bg-white border rounded-lg p-0.5 flex-shrink-0" />
-                      <div className="truncate text-left">
-                        <h4 className="font-extrabold text-gray-900 text-xs truncate">{product.name}</h4>
-                        <div className="flex items-center gap-1.5 text-[10px] text-amber-500 font-black mt-0.5">
-                          <span>★ {product.rating || '4.3'}</span>
-                          <span className={`${remainingStock === 0 ? 'text-red-500' : 'text-gray-400'} font-bold`}>
-                            | Stock Left: {remainingStock}
-                          </span>
+                  <div key={product._id} className="space-y-2">
+                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 hover:border-gray-400 transition-all">
+                      <div className="flex items-center gap-3 w-full sm:w-1/3 truncate">
+                        <img src={product.image} alt="" className="w-11 h-11 object-contain bg-white border rounded-lg p-0.5 flex-shrink-0" />
+                        <div className="truncate text-left">
+                          <h4 className="font-extrabold text-gray-900 text-xs truncate">{product.name}</h4>
+                          <div className="flex items-center gap-1.5 text-[10px] text-amber-500 font-black mt-0.5">
+                            <span>★ {product.rating || '4.3'}</span>
+                            <span className={`${remainingStock === 0 ? 'text-red-500 font-extrabold' : 'text-gray-400'} font-bold`}>
+                              | {remainingStock === 0 ? 'Out of Stock' : `Stock Left: ${remainingStock}`}
+                            </span>
+                          </div>
                         </div>
+                      </div>
+
+                      {!activeRoutine && (
+                        <div className="w-full sm:w-auto">
+                          <select
+                            value={currentSelectedVariantName}
+                            onChange={(e) => setSearchVariantsState(prev => ({ ...prev, [product._id]: e.target.value }))}
+                            className="border border-gray-300 rounded bg-white text-[11px] py-1 pl-2 pr-6 font-bold text-gray-700 outline-none cursor-pointer"
+                          >
+                            {product.variants?.map(v => (
+                              <option key={v.name} value={v.name}>{v.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {!activeRoutine && (
+                        <div className="w-full sm:w-auto text-left sm:text-right min-w-[80px] flex sm:flex-row items-center sm:items-end gap-1.5 sm:gap-0">
+                          {discountPct > 0 && (
+                            <div className="flex items-center gap-1">
+                              <span className="text-gray-400 line-through text-[11px]">₹{Math.round(originalPriceVal)}</span>
+                              <span className="text-red-500 font-extrabold text-[9px] bg-red-50 px-0.5 rounded">-{discountPct}%</span>
+                            </div>
+                          )}
+                          <span className="text-green-700 font-black text-xs sm:text-sm">₹{sellingPriceVal}</span>
+                        </div>
+                      )}
+
+                      <div className="w-full sm:w-auto flex justify-end flex-shrink-0">
+                        {activeRoutine ? (
+                          <button
+                            type="button"
+                            disabled={remainingStock === 0}
+                            onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, inlineCount, 1)}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider px-3.5 py-2 rounded-lg transition-all disabled:bg-gray-200 disabled:text-gray-400 cursor-pointer w-full sm:w-auto text-center"
+                          >
+                            {inlineCount > 0 ? `✓ Added (${inlineCount})` : 'Add to current routine'}
+                          </button>
+                        ) : inlineCount > 0 ? (
+                          <div className="flex items-center border border-emerald-600 rounded bg-white h-7 overflow-hidden">
+                            <button type="button" onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, inlineCount, -1)} className="px-2.5 bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 h-full cursor-pointer">-</button>
+                            <span className="px-3 text-xs font-black text-gray-900 bg-white">{inlineCount}</span>
+                            <button type="button" onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, inlineCount, 1)} disabled={remainingStock === 0} className="px-2.5 bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 h-full disabled:bg-gray-300 disabled:cursor-not-allowed cursor-pointer">+</button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={remainingStock === 0}
+                            onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, 0, 1)}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded transition-all disabled:bg-gray-200 disabled:text-gray-400 cursor-pointer"
+                          >
+                            {remainingStock > 0 ? '🛒 Add Cart' : 'Out Of Stock'}
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    <div className="w-full sm:w-auto">
-                      <select
-                        value={currentSelectedVariantName}
-                        onChange={(e) => setSearchVariantsState(prev => ({ ...prev, [product._id]: e.target.value }))}
-                        className="border border-gray-300 rounded bg-white text-[11px] py-1 pl-2 pr-6 font-bold text-gray-700 outline-none cursor-pointer"
-                      >
-                        {product.variants?.map(v => (
-                          <option key={v.name} value={v.name}>{v.name}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="w-full sm:w-auto text-left sm:text-right min-w-[80px] flex sm:flex-row items-center sm:items-end gap-1.5 sm:gap-0">
-                      {discountPct > 0 && (
-                        <div className="flex items-center gap-1">
-                          <span className="text-gray-400 line-through text-[11px]">₹{Math.round(originalPriceVal)}</span>
-                          <span className="text-red-500 font-extrabold text-[9px] bg-red-50 px-0.5 rounded">-{discountPct}%</span>
+                    {isOutOfStock && substitutes.length > 0 && (
+                      <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-3 text-left space-y-2 animate-row">
+                        <div className="text-[10px] text-amber-700 font-extrabold uppercase tracking-wider flex items-center gap-1">
+                          <span>💡 Alternative Suggestions (In Stock)</span>
                         </div>
-                      )}
-                      <span className="text-green-700 font-black text-xs sm:text-sm">₹{sellingPriceVal}</span>
-                    </div>
+                        <div className="grid grid-cols-1 gap-2">
+                          {substitutes.map((sub) => {
+                            const subSelectedVariantName = sub.variants?.[0]?.name || '';
+                            const subActiveVariantSpecs = sub.variants?.[0] || { price: 0 };
+                            
+                            const subCartInstance = cartItems.find(item => 
+                              item.product === sub._id && 
+                              item.variantName === subSelectedVariantName && 
+                              (activeRoutine ? item.routineName === activeRoutine : !item.routineName)
+                            );
+                            const subInlineCount = subCartInstance ? subCartInstance.qty : 0;
+                            const subVariantTotalAllocated = cartItems
+                              .filter(item => item.product === sub._id && item.variantName === subSelectedVariantName)
+                              .reduce((acc, item) => acc + item.qty, 0);
+                            const subRemainingStock = Math.max(0, subActiveVariantSpecs.countInStock - subVariantTotalAllocated);
 
-                    <div className="w-full sm:w-auto flex justify-end flex-shrink-0">
-                      {inlineCount > 0 ? (
-                        <div className="flex items-center border border-emerald-600 rounded bg-white h-7 overflow-hidden">
-                          <button type="button" onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, inlineCount, -1)} className="px-2.5 bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 h-full cursor-pointer">-</button>
-                          <span className="px-3 text-xs font-black text-gray-900 bg-white">{inlineCount}</span>
-                          <button type="button" onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, inlineCount, 1)} disabled={remainingStock === 0} className="px-2.5 bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 h-full disabled:bg-gray-300 disabled:cursor-not-allowed cursor-pointer">+</button>
+                            return (
+                              <div key={sub._id} className="bg-white border border-gray-150 rounded-lg p-2.5 flex items-center justify-between gap-3 text-xs">
+                                <div className="flex items-center gap-2.5 truncate flex-grow">
+                                  <img src={sub.image} alt="" className="w-8 h-8 object-contain bg-white border rounded p-0.5 flex-shrink-0" />
+                                  <div className="truncate text-left min-w-0">
+                                    <h5 className="font-bold text-gray-900 text-xs truncate">{sub.name}</h5>
+                                    {!activeRoutine && (
+                                      <span className="text-[9px] text-emerald-600 font-extrabold">{subSelectedVariantName} • ₹{subActiveVariantSpecs.price}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex-shrink-0">
+                                  {activeRoutine ? (
+                                    <button
+                                      type="button"
+                                      disabled={subRemainingStock === 0}
+                                      onClick={() => handleSearchRowQtyMutation(sub, subActiveVariantSpecs, subInlineCount, 1)}
+                                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded transition-all disabled:bg-gray-200 disabled:text-gray-400 cursor-pointer text-center"
+                                    >
+                                      {subInlineCount > 0 ? `✓ Added (${subInlineCount})` : 'Add to current routine'}
+                                    </button>
+                                  ) : subInlineCount > 0 ? (
+                                    <div className="flex items-center border border-emerald-600 rounded bg-white h-6 overflow-hidden">
+                                      <button type="button" onClick={() => handleSearchRowQtyMutation(sub, subActiveVariantSpecs, subInlineCount, -1)} className="px-1.5 bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 h-full cursor-pointer">-</button>
+                                      <span className="px-2 text-[10px] font-black text-gray-900 bg-white">{subInlineCount}</span>
+                                      <button type="button" onClick={() => handleSearchRowQtyMutation(sub, subActiveVariantSpecs, subInlineCount, 1)} disabled={subRemainingStock === 0} className="px-1.5 bg-emerald-600 text-white font-black text-xs hover:bg-emerald-700 h-full disabled:bg-gray-300 disabled:cursor-not-allowed cursor-pointer">+</button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={subRemainingStock === 0}
+                                      onClick={() => handleSearchRowQtyMutation(sub, subActiveVariantSpecs, 0, 1)}
+                                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded transition-all disabled:bg-gray-200 disabled:text-gray-400 cursor-pointer"
+                                    >
+                                      {subRemainingStock > 0 ? '➕ Add' : 'No Stock'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={remainingStock === 0}
-                          onClick={() => handleSearchRowQtyMutation(product, activeVariantSpecs, 0, 1)}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded transition-all disabled:bg-gray-200 disabled:text-gray-400 cursor-pointer"
-                        >
-                          {remainingStock > 0 ? '🛒 Add Cart' : 'Out Of Stock'}
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -439,12 +783,19 @@ const Navbar = () => {
             )}
           </div>
 
-          <div className="hover-pin-bounce flex items-center gap-1 text-gray-700 hover:text-emerald-600 transition-colors cursor-pointer text-xs font-bold uppercase tracking-wide">
+          <div 
+            onClick={() => setShowMapModal(true)}
+            className="hover-pin-bounce flex items-center gap-1 text-gray-700 hover:text-emerald-600 transition-colors cursor-pointer text-xs font-bold uppercase tracking-wide"
+          >
             <span className="pin-emoji inline-block text-red-500 text-base transition-transform">📍</span>
-            <span className="underline decoration-dotted underline-offset-4 text-gray-700">Set Delivery Location</span>
+            <span className="underline decoration-dotted underline-offset-4 text-gray-700 truncate max-w-[180px]">
+              {deliveryLocation 
+                ? `Delivery: Tiruppur (${deliveryLocation.distance} km)` 
+                : "Set Delivery Location"}
+            </span>
           </div>
 
-          <Link key={totalCartQty} to="/cart" className="relative flex items-center p-1 text-gray-700 hover:text-emerald-600 transition-all">
+          <Link key={totalCartQty} to="/cart" onClick={handleCartClick} className="relative flex items-center p-1 text-gray-700 hover:text-emerald-600 transition-all">
             <span className={`text-xl ${totalCartQty > 0 ? 'animate-trolley-jerk' : 'hover:scale-110 transition-transform'}`}>
               {activeRoutine ? '📁' : '🛒'}
             </span>
@@ -488,7 +839,7 @@ const Navbar = () => {
         </div>
       </div>
 
-      <div className="bg-gray-50 border-t border-gray-200 overflow-x-auto custom-scrollbar relative">
+      <div className="bg-gray-50 border-t border-gray-200 relative z-30">
         <div className="max-w-[1400px] mx-auto px-4 py-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider whitespace-nowrap text-gray-600">
           <div className="relative" ref={categoryRef}>
             <button 
@@ -500,26 +851,79 @@ const Navbar = () => {
             </button>
 
             {showCategoryDropdown && (
-              <div className="absolute left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-2xl z-50 p-2.5 animate-dropdown-fade border-t-4 border-t-emerald-600 text-left">
-                <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-3 pt-1 pb-2 border-b border-gray-100">Store Departments</div>
-                <div className="pt-1.5 space-y-0.5">
-                  {categories.map((cat, i) => (
-                    <Link
-                      key={i}
-                      to={`/browse?category=${encodeURIComponent(cat.query)}`}
-                      onClick={() => setShowCategoryDropdown(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
+              <div className="absolute left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-2xl z-50 p-3 animate-dropdown-fade border-t-4 border-t-emerald-600 text-left max-h-[420px] overflow-y-auto custom-scrollbar flex flex-col space-y-3">
+                
+                {/* INLINE CATEGORY SEARCH CONTROLLER BOX */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder="Search store categories..."
+                    value={categorySearchTerm}
+                    onChange={(e) => setCategorySearchTerm(e.target.value)}
+                    className="w-full p-2 pl-7 border border-gray-300 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
+                  />
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">🔍</span>
+                  {categorySearchTerm && (
+                    <button 
+                      type="button" 
+                      onClick={() => setCategorySearchTerm('')} 
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400 hover:text-gray-600"
                     >
-                      <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
-                      <span className="truncate">{cat.label}</span>
-                    </Link>
-                  ))}
+                      ×
+                    </button>
+                  )}
                 </div>
+
+                {/* EMPTY FALLBACK CONTAINER */}
+                {filteredEssentialCategories.length === 0 && filteredDynamicCategories.length === 0 ? (
+                  <p className="text-[11px] text-gray-400 italic text-center py-4 font-semibold border border-dashed rounded-lg bg-gray-50/50">
+                    No matching categories found.
+                  </p>
+                ) : (
+                  <>
+                    {/* FIRST SEGMENT: Core Essential Categories */}
+                    {filteredEssentialCategories.length > 0 && (
+                      <div className="space-y-0.5">
+                        <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-2 pb-1.5 border-b border-gray-100 mb-1">Store Departments</div>
+                        {filteredEssentialCategories.map((cat, i) => (
+                          <Link
+                            key={i}
+                            to={`/browse?category=${encodeURIComponent(cat.query)}`}
+                            onClick={() => { setShowCategoryDropdown(false); setCategorySearchTerm(''); }}
+                            className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
+                          >
+                            <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
+                            <span className="truncate">{cat.label}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* SECOND SEGMENT: Admin Defined Categories */}
+                    {filteredDynamicCategories.length > 0 && (
+                      <div className="space-y-0.5 pt-1">
+                        <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-2 pb-1.5 border-b border-gray-100 mb-1">Additional Departments</div>
+                        {filteredDynamicCategories.map((cat, i) => (
+                          <Link
+                            key={`dynamic-${i}`}
+                            to={`/browse?category=${encodeURIComponent(cat.query)}`}
+                            onClick={() => { setShowCategoryDropdown(false); setCategorySearchTerm(''); }}
+                            className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
+                          >
+                            <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
+                            <span className="truncate">{cat.label}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+
               </div>
             )}
           </div>
 
-          {categories.slice(0, 4).map((cat, i) => (
+          {essentialCategories.slice(0, 5).map((cat, i) => (
             <Link
               key={i}
               to={`/browse?category=${encodeURIComponent(cat.query)}`}
@@ -557,6 +961,80 @@ const Navbar = () => {
           </button>
         </div>
       </div>
+
+      {showMapModal && createPortal(
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999999, backdropFilter: 'blur(2px)' }} className="p-4">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl border border-gray-200 w-full max-w-2xl p-5 shadow-2xl space-y-4 text-left">
+            <div className="flex justify-between items-center pb-2 border-b border-gray-150">
+              <div>
+                <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight flex items-center gap-1">
+                  <span>📍 Set Delivery Location</span>
+                  <span className="text-[10px] font-normal text-gray-400 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-full">Tiruppur TN Bounded</span>
+                </h3>
+                <p className="text-[10px] text-gray-500 font-semibold mt-0.5">Click or drag the red marker to select your delivery destination.</p>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => setShowMapModal(false)} 
+                className="text-gray-400 hover:text-gray-900 text-sm font-bold uppercase tracking-wider"
+              >
+                Close ×
+              </button>
+            </div>
+
+            {/* MAP CANVAS CONTAINER */}
+            <div 
+              ref={mapContainerRef} 
+              className="w-full h-[320px] rounded-xl border border-gray-300 overflow-hidden shadow-inner relative z-10"
+              style={{ minHeight: '320px' }}
+            />
+
+            {/* LOCATION DETAILS PANEL */}
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 flex flex-col md:flex-row justify-between gap-3 text-xs font-semibold">
+              <div className="space-y-1 text-left min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 uppercase font-black">
+                  <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
+                  <span>DailyMart Hub (Source)</span>
+                </div>
+                <p className="text-gray-800 text-[11px] font-bold">Central Tiruppur Center Branch</p>
+                
+                <div className="flex items-center gap-1.5 text-[10px] text-red-500 uppercase font-black pt-1">
+                  <span className="w-1.5 h-1.5 bg-red-500 rounded-full animate-ping"></span>
+                  <span>Destination Delivery Address</span>
+                </div>
+                <p className="text-gray-900 text-[11px] font-extrabold truncate">
+                  {geocodedAddress || "Not Selected yet (Please click map)"}
+                </p>
+              </div>
+
+              <div className="flex flex-row md:flex-col justify-between items-center md:items-end gap-1.5 flex-shrink-0 md:pl-3 md:border-l border-gray-200">
+                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Total Route</span>
+                <span className="text-sm font-black text-gray-900 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                  {calculatedDistance ? `${calculatedDistance} km` : "0.00 km"}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2 text-[10px] uppercase font-bold tracking-wider">
+              <button 
+                type="button" 
+                onClick={() => setShowMapModal(false)} 
+                className="bg-transparent text-gray-500 hover:text-gray-800 px-4 py-2"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button" 
+                onClick={handleConfirmLocation} 
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-lg shadow-sm"
+              >
+                Confirm Location
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </header>
   );
 };

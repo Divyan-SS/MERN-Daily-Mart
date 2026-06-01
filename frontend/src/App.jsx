@@ -3,6 +3,7 @@ import React from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
+import { ToastProvider } from './context/ToastContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -10,6 +11,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 // Import pages...
 import Login from './pages/Login';
 import Register from './pages/Register';
+import ForgotPassword from './pages/ForgotPassword';
 import Home from './pages/Home';
 import BrowseProducts from './pages/BrowseProducts';
 import SearchProducts from './pages/SearchProducts';
@@ -39,6 +41,7 @@ const router = createBrowserRouter([
   { path: "/", element: <Layout><Home /></Layout> },
   { path: "/login", element: <Layout><Login /></Layout> },
   { path: "/register", element: <Layout><Register /></Layout> },
+  { path: "/forgot-password", element: <Layout><ForgotPassword /></Layout> },
   { path: "/browse", element: <Layout><BrowseProducts /></Layout> },
   { path: "/search", element: <Layout><SearchProducts /></Layout> },
   { path: "/cart", element: <Layout><Cart /></Layout> },
@@ -60,11 +63,13 @@ const router = createBrowserRouter([
 
 function App() {
   return (
-    <AuthProvider>
-      <CartProvider>
-        <RouterProvider router={router} />
-      </CartProvider>
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <CartProvider>
+          <RouterProvider router={router} />
+        </CartProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 }
 

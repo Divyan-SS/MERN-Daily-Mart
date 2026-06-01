@@ -8,7 +8,7 @@ import ProductCard from '../components/ProductCard';
 import { CartContext } from '../context/CartContext';
 
 const SearchProducts = () => {
-  const { routinesList, addToRoutine } = useContext(CartContext);
+  const { routinesList, addToRoutine, cartItems, activeRoutine } = useContext(CartContext);
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -61,7 +61,6 @@ const SearchProducts = () => {
     if (!newRoutineName.trim() || !activeRoutineProduct) return;
 
     addToRoutine(activeRoutineProduct, activeVariantName, 1, newRoutineName.trim());
-    alert(`"${activeRoutineProduct.name}" successfully added to brand new routine group "${newRoutineName.trim()}"!`);
     closeRoutineModal();
   };
 
@@ -69,7 +68,6 @@ const SearchProducts = () => {
     if (!activeRoutineProduct) return;
 
     addToRoutine(activeRoutineProduct, activeVariantName, 1, routineName);
-    alert(`"${activeRoutineProduct.name}" appended securely to your existing "${routineName}" collection.`);
     closeRoutineModal();
   };
 
@@ -96,6 +94,15 @@ const SearchProducts = () => {
           Showing results for:{" "}
           <span className="text-emerald-600 font-extrabold">"{query}"</span>
         </p>
+      </div>
+
+      {/* Tip notice for out-of-stock items */}
+      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-950 font-semibold flex items-start gap-2.5 shadow-3xs text-left animate-up">
+        <span className="text-sm">💡</span>
+        <div>
+          <span className="font-extrabold text-amber-900 block mb-0.5">Looking for a specific brand or item?</span>
+          <span>If your preferred product or pack size is currently out of stock, please check the dropdown selector for other available sizes/variants of that item.</span>
+        </div>
       </div>
 
       {/* Loading */}
@@ -157,10 +164,15 @@ const SearchProducts = () => {
       {/* FIXED PORTAL OVERLAY CONTAINER LAYER BINDING */}
       {activeRoutineProduct && createPortal(
         <div 
-          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999999 }}
+          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999999, backdropFilter: 'blur(2px)' }}
           className="p-4"
+          onClick={closeRoutineModal}
         >
-          <div className="bg-white rounded-2xl border border-gray-200 w-[325px] p-5 shadow-2xl space-y-4 relative text-left">
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '325px', transform: 'none', transition: 'none' }}
+            className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 relative text-left"
+          >
             <div className="pb-1">
               <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight">Organize Into Routine Group</h3>
             </div>
@@ -174,7 +186,7 @@ const SearchProducts = () => {
                   {routinesList.map((routineName) => (
                     <div key={routineName} className="p-2.5 flex justify-between items-center text-xs">
                       <span className="font-semibold text-gray-800 flex items-center gap-1">📁 {routineName}</span>
-                      <button type="button" onClick={() => handleAddToExistingRoutineFromModal(routineName)} className="text-emerald-500 font-bold hover:underline text-[11px]">Instantly Add →</button>
+                      <button type="button" onClick={() => handleAddToExistingRoutineFromModal(routineName)} className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer">Instantly Add →</button>
                     </div>
                   ))}
                 </div>
@@ -185,18 +197,41 @@ const SearchProducts = () => {
               <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Or Create New Custom Routine</label>
               <div className="flex gap-1.5">
                 <input type="text" required placeholder="e.g., Office Snacks, Breakfast Grid" value={newRoutineName} onChange={(e) => setNewRoutineName(e.target.value)} className="flex-grow border border-gray-300 bg-white text-xs px-2.5 py-1.5 rounded outline-none text-gray-900 font-semibold" />
-                <button type="submit" className="bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-3 rounded">Create</button>
+                <button type="submit" className="bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-3 rounded cursor-pointer">Create</button>
               </div>
             </form>
 
             <div className="pt-2 flex justify-center border-t border-gray-100">
-              <button type="button" onClick={closeRoutineModal} className="text-[11px] text-gray-500 font-bold uppercase tracking-wider hover:text-gray-800">Close Window</button>
+              <button type="button" onClick={closeRoutineModal} className="text-[11px] text-gray-500 font-bold uppercase tracking-wider hover:text-gray-800 cursor-pointer">Close Window</button>
             </div>
           </div>
         </div>,
         document.body
       )}
 
+      {/* Floating Go to Cart button */}
+      {(() => {
+        const normalCartItems = cartItems?.filter(item => !item.routineName) || [];
+        const normalItemsQty = normalCartItems.reduce((acc, item) => acc + item.qty, 0);
+        const normalItemsPrice = normalCartItems.reduce((acc, item) => acc + item.price * item.qty, 0);
+        
+        if (normalItemsQty === 0) return null;
+        
+        return (
+          <div className="fixed bottom-6 right-6 z-40 animate-fade">
+            <Link
+              to="/cart"
+              className="flex items-center gap-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider py-3.5 px-6 rounded-full shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 group border-2 border-white/20"
+            >
+              <span className="text-sm group-hover:animate-bounce">🛒</span>
+              <span>Go to Cart ({normalItemsQty})</span>
+              <span className="bg-emerald-800 text-[10px] py-1 px-2.5 rounded-full font-black text-emerald-100">
+                ₹{normalItemsPrice.toFixed(2)}
+              </span>
+            </Link>
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -17,8 +17,27 @@ export const AuthProvider = ({ children }) => {
       setError(null);
       const config = { headers: { 'Content-Type': 'application/json' } };
       
-      // CORRECTED: Fixed route prefix to match server.js mount path map (/api/users)
       const { data } = await axios.post('/api/users/login', { email, password }, config);
+      
+      setUserInfo(data);
+      localStorage.setItem('userInfo', JSON.stringify(data));
+      setLoading(false);
+      return data;
+    } catch (err) {
+      setLoading(false);
+      const msg = err.response && err.response.data.message ? err.response.data.message : err.message;
+      setError(msg);
+      throw new Error(msg);
+    }
+  };
+
+  const googleLogin = async (accessToken) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const config = { headers: { 'Content-Type': 'application/json' } };
+      
+      const { data } = await axios.post('/api/users/google-login', { token: accessToken }, config);
       
       setUserInfo(data);
       localStorage.setItem('userInfo', JSON.stringify(data));
@@ -38,7 +57,6 @@ export const AuthProvider = ({ children }) => {
       setError(null);
       const config = { headers: { 'Content-Type': 'application/json' } };
       
-      // CORRECTED: Fixed route prefix to match server.js mount path map (/api/users)
       const { data } = await axios.post('/api/users/register', { name, email, password }, config);
       
       setUserInfo(data);
@@ -56,6 +74,8 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     setUserInfo(null);
     localStorage.removeItem('userInfo');
+    // Security Compliance: Dispatches a synthetic event signaling the Cart Context to drop active sessions
+    window.dispatchEvent(new Event('userLogout'));
   };
 
   const updateProfile = async (user) => {
@@ -69,7 +89,6 @@ export const AuthProvider = ({ children }) => {
         },
       };
       
-      // CORRECTED: Fixed route prefix to match server.js mount path map (/api/users)
       const { data } = await axios.put('/api/users/profile', user, config);
       
       setUserInfo(data);
@@ -85,7 +104,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ userInfo, loading, error, login, register, logout, updateProfile }}>
+    <AuthContext.Provider value={{ userInfo, loading, error, login, register, logout, updateProfile, googleLogin }}>
       {children}
     </AuthContext.Provider>
   );

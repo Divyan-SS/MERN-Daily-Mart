@@ -17,23 +17,33 @@ const getMyRoutines = async (req, res, next) => {
 // @route   POST /api/routines
 // @access  Private
 const createRoutine = async (req, res, next) => {
-  const { name, items } = req.body; // Removed legacy 'schedule' parameter destructurer tracking
+  const { name, items } = req.body;
 
   try {
-    if (items && items.length === 0) {
+    if (!name || name.trim() === '') {
       res.status(400);
-      throw new Error('Staging frame anomaly: No items added into routing schema context');
-    } else {
-      const routine = new Routine({
-        user: req.user._id,
-        name, // Dynamically maps free-form titles like "Office Snacks", "Breakfast Items" etc.
-        items,
-      });
-
-      const createdRoutine = await routine.save();
-      const populatedRoutine = await Routine.findById(createdRoutine._id).populate('items.product');
-      res.status(201).json(populatedRoutine);
+      throw new Error('Validation failure: Routine name tag identity is required');
     }
+
+    // MULTI-USER CHECK: Verify if this specific user already has a routine folder with this exact name
+    let routine = await Routine.findOne({ user: req.user._id, name: name.trim() });
+
+    if (routine) {
+      // If the workspace folder already exists for this login profile, merge or append items cleanly
+      routine.items = items || routine.items;
+      await routine.save();
+    } else {
+      // Create a pristine custom container matching exclusively this account context token
+      routine = new Routine({
+        user: req.user._id,
+        name: name.trim(),
+        items: items || [],
+      });
+      await routine.save();
+    }
+
+    const populatedRoutine = await Routine.findById(routine._id).populate('items.product');
+    res.status(201).json(populatedRoutine);
   } catch (error) {
     next(error);
   }
@@ -43,7 +53,7 @@ const createRoutine = async (req, res, next) => {
 // @route   PUT /api/routines/:id
 // @access  Private
 const updateRoutine = async (req, res, next) => {
-  const { name, items, isActive } = req.body; // Cleared out frequency-bound parameter fields
+  const { name, items, isActive } = req.body;
 
   try {
     const routine = await Routine.findById(req.params.id);

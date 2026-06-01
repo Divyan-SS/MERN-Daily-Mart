@@ -5,9 +5,11 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { CartContext } from '../context/CartContext';
+import { ToastContext } from '../context/ToastContext';
 
 const RoutineCartPage = () => {
   const { routineName } = useParams();
+  const { showConfirm } = useContext(ToastContext);
   const decodedRoutineName = decodeURIComponent(routineName);
   const navigate = useNavigate();
 
@@ -99,8 +101,9 @@ const RoutineCartPage = () => {
     removeFromContext(item.product, item.variantName, decodedRoutineName);
   };
 
-  const handleDeleteEntireRoutineBucket = () => {
-    if (window.confirm(`Are you absolutely sure you want to delete the entire "${decodedRoutineName}" routine group? This will not alter your normal shopping cart rows.`)) {
+  const handleDeleteEntireRoutineBucket = async () => {
+    const isConfirmed = await showConfirm(`Are you absolutely sure you want to delete the entire "${decodedRoutineName}" routine group? This will not alter your normal shopping cart rows.`);
+    if (isConfirmed) {
       deleteRoutine(decodedRoutineName);
       navigate('/browse');
     }
@@ -175,7 +178,15 @@ const RoutineCartPage = () => {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-gray-200 pb-4">
         <div className="text-left">
           <div className="flex items-center gap-2">
-            <span className="text-xl">📁</span>
+            <span 
+              className="text-xl cursor-pointer hover:scale-110 active:scale-95 transition-all duration-150 inline-block"
+              onClick={handleCheckoutEntireRoutine}
+              title="Checkout Full Routine"
+              role="button"
+              aria-label="Checkout Full Routine"
+            >
+              📁
+            </span>
             <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">
               Routine Workspace: {decodedRoutineName}
             </h1>
@@ -226,7 +237,16 @@ const RoutineCartPage = () => {
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="space-y-3">
+          {/* Header Labels for Grid View */}
+          <div className="hidden md:grid grid-cols-12 gap-4 px-4 text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-2 text-center">
+            <div className="col-span-3 text-left">Product Details</div>
+            <div className="col-span-2">Variant</div>
+            <div className="col-span-1">Price</div>
+            <div className="col-span-4">Actions</div>
+            <div className="col-span-2 text-right pr-4">Quantity</div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4">
             {targetRoutineItems.map((item, index) => {
               const itemKey = `${item.product}-${item.variantName}-${decodedRoutineName}`;
               const isSelected = selectedItems.includes(itemKey);
@@ -245,79 +265,92 @@ const RoutineCartPage = () => {
                 <div
                   key={itemKey}
                   style={{ animationDelay: `${index * 50}ms` }}
-                  className="bg-white border border-gray-300 rounded-xl p-4 flex flex-col lg:flex-row gap-4 items-center justify-between shadow-xs animate-routine-row hover:shadow-md transition-all duration-300"
+                  className="bg-white border border-gray-300 rounded-xl p-4 grid grid-cols-12 items-center gap-4 shadow-xs animate-routine-row hover:shadow-md transition-all duration-300"
                 >
-                  <div className="flex items-center gap-4 w-full lg:w-auto lg:flex-1">
+                  {/* SECTOR 1: CHECKBOX & PRODUCT DETAILS */}
+                  <div className="col-span-12 md:col-span-3 flex items-center gap-4 w-full min-w-0">
                     <input
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => toggleItemSelection(item.product, item.variantName, decodedRoutineName)}
-                      className="w-4 h-4 rounded border-gray-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      className="w-4 h-4 rounded border-gray-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer flex-shrink-0"
                     />
 
                     <div className="w-14 h-16 flex-shrink-0 bg-white border border-gray-200 flex items-center justify-center p-1 rounded-lg">
                       <img src={item.image} alt={item.name} className="max-h-full max-w-full object-contain" />
                     </div>
 
-                    <div className="truncate max-w-[180px] text-left">
+                    <div className="truncate text-left min-w-0 flex-grow">
                       <h3 className="text-gray-900 text-sm font-bold truncate">
                         {item.name}
                       </h3>
                       <p className={`text-[10px] uppercase font-bold mt-0.5 ${currentRemainingLiveStock === 0 ? 'text-red-500 font-extrabold' : 'text-gray-400'}`}>
-                        {currentRemainingLiveStock === 0 ? 'Maximum Stock Staged' : `Stock Left: ${currentRemainingLiveStock}`}
+                        {currentRemainingLiveStock === 0 ? 'Maximum Stock' : `Stock Left: ${currentRemainingLiveStock}`}
                       </p>
                     </div>
                   </div>
 
-                  <div className="w-full lg:w-auto lg:flex-1 flex justify-start lg:justify-center">
-                    <span className="text-[11px] bg-gray-100 text-gray-700 px-2.5 py-1 rounded font-bold uppercase tracking-wider border border-gray-200">
-                      Variant: {item.variantName}
+                  {/* SECTOR 2: IN-LINE VARIANT BADGE */}
+                  <div className="col-span-6 md:col-span-2 flex justify-center w-full">
+                    <span className="text-[11px] bg-gray-100 text-gray-700 px-2.5 py-1 rounded font-bold uppercase tracking-wider border border-gray-200 truncate max-w-full">
+                      {item.variantName}
                     </span>
                   </div>
 
-                  <div className="w-full lg:w-auto lg:flex-1 flex justify-start lg:justify-center items-center text-sm">
+                  {/* SECTOR 3: COSTS */}
+                  <div className="col-span-6 md:col-span-1 flex justify-center items-center text-sm w-full">
                     <span className="font-extrabold text-gray-900">₹{item.price}</span>
                   </div>
 
-                  <div className="w-full lg:w-auto flex flex-wrap gap-2 justify-start lg:justify-center lg:flex-2">
+                  {/* SECTOR 4: EDITOR ACTIONS */}
+                  <div className="col-span-12 md:col-span-4 flex flex-wrap gap-2 justify-center w-full">
                     <button
                       type="button"
                       onClick={() => handleOpenInlineEditor(item)}
-                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-gray-300 text-gray-700 bg-white hover:border-gray-900 transition-colors shadow-3xs cursor-pointer"
+                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-gray-300 text-gray-700 bg-white hover:border-gray-900 transition-colors shadow-3xs cursor-pointer flex-grow md:flex-grow-0 text-center"
                     >
-                      🔍 Advanced Product Editor
+                      🔧 Editor
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleRemoveProductFromThisRoutineOnly(item)}
-                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-red-200 text-red-500 bg-red-50 hover:bg-red-100 transition-colors shadow-3xs cursor-pointer"
+                      className="text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded border border-red-200 text-red-500 bg-red-50 hover:bg-red-100 transition-colors shadow-3xs cursor-pointer flex-grow md:flex-grow-0 text-center"
                     >
-                      ❌ Remove From Routine
+                      🗑️ Remove
                     </button>
                   </div>
 
-                  <div className="w-full lg:w-auto flex items-center justify-end lg:justify-center gap-2 lg:flex-1">
-                    <button
-                      type="button"
-                      onClick={() => updateQtyHandler(item, 'decrement')}
-                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 cursor-pointer"
-                    >
-                      -
-                    </button>
+                  {/* SECTOR 5: STEPPERS */}
+                  <div className="col-span-12 md:col-span-2 flex items-center justify-center md:justify-end gap-2 w-full pr-0 md:pr-2">
+                    {hotServerStockValue === 0 ? (
+                      <span className="text-xs font-bold text-red-500 bg-red-50 border border-red-200 px-3 py-1.5 rounded-lg uppercase tracking-wider block text-center w-full md:w-auto">
+                        No stock
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => updateQtyHandler(item, 'decrement')}
+                          className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 cursor-pointer"
+                        >
+                          -
+                        </button>
 
-                    <span className="font-bold text-sm w-6 text-center text-gray-900">
-                      {item.qty}
-                    </span>
+                        <span className="font-bold text-sm w-6 text-center text-gray-900">
+                          {item.qty}
+                        </span>
 
-                    <button
-                      type="button"
-                      onClick={() => updateQtyHandler(item, 'increment')}
-                      disabled={currentRemainingLiveStock === 0}
-                      className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                      +
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => updateQtyHandler(item, 'increment')}
+                          disabled={currentRemainingLiveStock === 0}
+                          className="bg-gray-900 text-white w-7 h-7 rounded hover:bg-gray-800 flex items-center justify-center text-sm font-bold transition-all active:scale-90 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -383,18 +416,42 @@ const RoutineCartPage = () => {
                     className="w-full bg-gray-800 border border-gray-700 rounded-lg p-2.5 text-xs text-white outline-none cursor-pointer font-semibold"
                   >
                     {editorProductData.variants?.map(v => (
-                      <option key={v.name} value={v.name}>{v.name} — (₹{v.price})</option>
+                      <option key={v.name} value={v.name}>{v.name} — (₹{v.price}) — Stock: {v.countInStock}</option>
                     ))}
                   </select>
+                  {(() => {
+                    const chosen = editorProductData.variants?.find(v => v.name === editorVariant);
+                    return (
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-right mt-1">
+                        {chosen ? (
+                          chosen.countInStock === 0 ? (
+                            <span className="text-red-400">Out of Stock</span>
+                          ) : (
+                            <span className="text-emerald-400 font-extrabold">Stock Count: {chosen.countInStock}</span>
+                          )
+                        ) : null}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-1">
                   <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Quantity Adjustments</label>
-                  <div className="flex items-center bg-gray-800 border border-gray-700 rounded-lg overflow-hidden h-9">
-                    <button type="button" onClick={() => setEditorQty(Math.max(1, editorQty - 1))} className="w-12 text-white font-black hover:bg-gray-700 h-full cursor-pointer">-</button>
-                    <span className="flex-grow text-center text-xs font-bold">{editorQty}</span>
-                    <button type="button" onClick={() => setEditorQty(editorQty + 1)} className="w-12 text-white font-black hover:bg-gray-700 h-full cursor-pointer">+</button>
-                  </div>
+                  {(() => {
+                    const chosen = editorProductData.variants?.find(v => v.name === editorVariant);
+                    const isOutOfStock = !chosen || chosen.countInStock === 0;
+                    return isOutOfStock ? (
+                      <div className="bg-gray-800 border border-gray-700 rounded-lg h-9 flex items-center justify-center text-xs font-bold text-red-400 uppercase tracking-wider">
+                        no stock
+                      </div>
+                    ) : (
+                      <div className="flex items-center bg-gray-800 border border-gray-700 rounded-lg overflow-hidden h-9">
+                        <button type="button" onClick={() => setEditorQty(Math.max(1, editorQty - 1))} className="w-12 text-white font-black hover:bg-gray-700 h-full cursor-pointer">-</button>
+                        <span className="flex-grow text-center text-xs font-bold">{editorQty}</span>
+                        <button type="button" onClick={() => setEditorQty(editorQty + 1)} className="w-12 text-white font-black hover:bg-gray-700 h-full cursor-pointer">+</button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-1">
@@ -412,7 +469,13 @@ const RoutineCartPage = () => {
 
                 <div className="pt-2 flex justify-end gap-2 text-[10px] uppercase font-bold tracking-wider">
                   <button type="button" onClick={() => { setEditingItem(null); setEditorProductData(null); }} className="bg-transparent text-gray-400 hover:text-white px-4 py-2 cursor-pointer">Cancel</button>
-                  <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow-sm cursor-pointer">Save Internal Link</button>
+                  <button
+                    type="submit"
+                    disabled={!editorProductData.variants?.find(v => v.name === editorVariant) || editorProductData.variants.find(v => v.name === editorVariant).countInStock === 0}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow-sm cursor-pointer disabled:bg-gray-800 disabled:text-gray-600 disabled:cursor-not-allowed"
+                  >
+                    Save Internal Link
+                  </button>
                 </div>
 
               </form>

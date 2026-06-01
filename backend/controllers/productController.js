@@ -46,7 +46,7 @@ const getProductById = async (req, res, next) => {
 // @access   Private/Admin
 const createProduct = async (req, res, next) => {
   try {
-    const { name, image, brand, category, description, rating, variants } = req.body;
+    const { name, image, brand, category, description, rating, variants, gst } = req.body;
 
     const product = new Product({
       name,
@@ -54,7 +54,8 @@ const createProduct = async (req, res, next) => {
       brand,
       category,
       description,
-      rating: Number(rating) || 0, // Natively captures dynamic stars values from payload object
+      rating: Number(rating) || 0,
+      gst: Number(gst) || 0,
       variants
     });
 
@@ -70,7 +71,7 @@ const createProduct = async (req, res, next) => {
 // @access   Private/Admin
 const updateProduct = async (req, res, next) => {
   try {
-    const { name, image, brand, category, description, rating, variants } = req.body;
+    const { name, image, brand, category, description, rating, variants, gst } = req.body;
 
     const product = await Product.findById(req.params.id);
 
@@ -80,8 +81,9 @@ const updateProduct = async (req, res, next) => {
       product.brand = brand;
       product.category = category;
       product.description = description;
-      product.rating = Number(rating) || 0; // Synchronizes the modified rating score data securely
+      product.rating = Number(rating) || 0;
       product.variants = variants;
+      product.gst = Number(gst) || 0;
 
       const updatedProduct = await product.save();
       res.json(updatedProduct);

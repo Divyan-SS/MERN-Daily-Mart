@@ -3,9 +3,11 @@ import React, { useState, useEffect, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { AuthContext } from '../context/AuthContext';
+import { ToastContext } from '../context/ToastContext';
 
 const Profile = () => {
   const { userInfo, updateProfile, logout } = useContext(AuthContext);
+  const { showConfirm } = useContext(ToastContext);
   const navigate = useNavigate();
 
   const [name, setName] = useState(userInfo?.name || '');
@@ -16,6 +18,15 @@ const Profile = () => {
   const [orders, setOrders] = useState([]);
   const [routines, setRoutines] = useState([]);
 
+  const [deliveryLocation, setDeliveryLocation] = useState(() => {
+    try {
+      const loc = localStorage.getItem('deliveryLocation');
+      return loc ? JSON.parse(loc) : null;
+    } catch (e) {
+      return null;
+    }
+  });
+
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileMessage, setProfileMessage] = useState(null);
   const [profileError, setProfileError] = useState(null);
@@ -25,6 +36,12 @@ const Profile = () => {
 
   useEffect(() => {
     setTimeout(() => setMounted(true), 80);
+    try {
+      const loc = localStorage.getItem('deliveryLocation');
+      if (loc) {
+        setDeliveryLocation(JSON.parse(loc));
+      }
+    } catch (e) {}
   }, []);
 
   const fetchUserRecords = async () => {
@@ -75,7 +92,8 @@ const Profile = () => {
   };
 
   const deleteRoutineHandler = async (routineId) => {
-    if (!window.confirm('Are you absolutely sure you want to delete this custom routine list? This will remove all its saved grocery templates.')) return;
+    const isConfirmed = await showConfirm('Are you absolutely sure you want to delete this custom routine list? This will remove all its saved grocery templates.');
+    if (!isConfirmed) return;
     try {
       const config = {
         headers: {
@@ -90,8 +108,9 @@ const Profile = () => {
     }
   };
 
-  const logoutSessionHandler = () => {
-    if (window.confirm('Are you sure you want to sign out safely from your account?')) {
+  const logoutSessionHandler = async () => {
+    const isConfirmed = await showConfirm('Are you sure you want to sign out safely from your account?');
+    if (isConfirmed) {
       logout();
       navigate('/login');
     }
@@ -116,8 +135,9 @@ const Profile = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* PROFILE CARD */}
-        <div className="bg-white border border-gray-300 rounded-xl p-5 space-y-4 hover:shadow-md transition-all">
+        <div className="space-y-6">
+          {/* PROFILE CARD */}
+          <div className="bg-white border border-gray-300 rounded-xl p-5 space-y-4 hover:shadow-md transition-all">
           <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider border-b border-gray-100 pb-1.5">Profile Details</h2>
 
           {profileMessage && <div className="bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs p-3 rounded-lg font-bold">✓ {profileMessage}</div>}
@@ -151,8 +171,43 @@ const Profile = () => {
           </form>
         </div>
 
-        {/* DETAILS COLUMN */}
-        <div className="lg:col-span-2 space-y-6">
+        {/* DELIVERY LOCATION CARD */}
+        <div className="bg-white border border-gray-300 rounded-xl p-5 space-y-4 hover:shadow-md transition-all">
+          <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider border-b border-gray-100 pb-1.5">📍 Saved Delivery Pin</h2>
+          {deliveryLocation ? (
+            <div className="space-y-3 text-xs font-semibold text-gray-700">
+              <div className="bg-emerald-50 border border-emerald-100 text-emerald-800 p-3 rounded-lg flex items-start gap-2">
+                <span className="text-base">📍</span>
+                <div className="text-left leading-relaxed">
+                  <p className="font-bold text-emerald-950">Active Pin Locked</p>
+                  <p className="text-[11px] font-normal text-emerald-800 mt-0.5">{deliveryLocation.address}</p>
+                </div>
+              </div>
+              <div className="space-y-1.5 pt-1">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-gray-500 uppercase tracking-wide">Coordinates:</span>
+                  <span className="font-mono text-gray-900">{deliveryLocation.lat.toFixed(6)}, {deliveryLocation.lng.toFixed(6)}</span>
+                </div>
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-gray-500 uppercase tracking-wide">Distance from Mart:</span>
+                  <span className="text-gray-900">{Number(deliveryLocation.distance).toFixed(2)} km</span>
+                </div>
+              </div>
+              <p className="text-[10px] text-gray-400 font-medium pt-2 border-t border-gray-100 italic">
+                * To update your delivery point, click "Set Delivery Location" in the navigation bar.
+              </p>
+            </div>
+          ) : (
+            <div className="text-center py-4 space-y-2">
+              <p className="text-xs text-gray-400 font-bold italic">No delivery location locked on map yet.</p>
+              <p className="text-[11px] text-gray-500 font-medium">Please set your address coordinate via the navigation bar map pin.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* DETAILS COLUMN */}
+      <div className="lg:col-span-2 space-y-6">
           {/* CUSTOM USER ROUTINES */}
           <div className="bg-white border border-gray-300 rounded-xl p-5 hover:shadow-md transition-all">
             <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider mb-4">📂 Saved Custom Routines</h2>

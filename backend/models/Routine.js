@@ -45,6 +45,9 @@ const routineSchema = mongoose.Schema(
   }
 );
 
+// REAL-WORLD APPLICATION PROTECTION: Compound unique configuration locks names strictly within an account context
+routineSchema.index({ user: 1, name: 1 }, { unique: true });
+
 const Routine = mongoose.model('Routine', routineSchema);
 
 export default Routine;

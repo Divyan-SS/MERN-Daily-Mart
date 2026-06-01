@@ -117,6 +117,29 @@ const Payment = () => {
           </span>
         </div>
 
+        {order.deliveryLocation && (
+          <>
+            <div className="flex justify-between border-t border-gray-100 pt-2">
+              <span className="text-gray-500">Delivery Area / Spot:</span>
+              <span className="text-gray-800 font-medium">
+                {order.deliveryLocation.area || 'Map Locked'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Map Coordinates:</span>
+              <span className="text-gray-800 font-mono font-medium">
+                {order.deliveryLocation.lat.toFixed(6)}, {order.deliveryLocation.lng.toFixed(6)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Distance from Mart:</span>
+              <span className="text-gray-800 font-medium">
+                {Number(order.deliveryLocation.distance).toFixed(2)} km
+              </span>
+            </div>
+          </>
+        )}
+
         <div className="flex justify-between items-center">
           <span className="text-gray-500">Order Type:</span>
           <span
@@ -130,13 +153,21 @@ const Payment = () => {
           </span>
         </div>
 
-        <div className="border-t border-gray-200 pt-3 flex justify-between items-center">
-          <span className="text-gray-900 font-semibold uppercase tracking-wider">
-            Total Amount:
-          </span>
-          <span className="text-xl font-bold text-green-600">
-            ₹{order.totalPrice.toFixed(2)}
-          </span>
+        {/* Transaction Breakdown: Added hover transparency for enhanced UX */}
+        <div className="border-t border-gray-200 pt-3 space-y-2 group cursor-default">
+          <div className="flex justify-between text-[10px] text-gray-400 group-hover:text-gray-600 transition-colors">
+            <span>Subtotal: ₹{order.itemsPrice.toFixed(2)}</span>
+            <span>GST: ₹{order.taxPrice.toFixed(2)}</span>
+            <span>Shipping: ₹{order.shippingPrice.toFixed(2)}</span>
+          </div>
+          <div className="flex justify-between items-center">
+            <span className="text-gray-900 font-semibold uppercase tracking-wider">
+              Total Amount:
+            </span>
+            <span className="text-xl font-bold text-green-600">
+              ₹{order.totalPrice.toFixed(2)}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -149,12 +180,12 @@ const Payment = () => {
       <button
         onClick={executeSimulatedPayment}
         disabled={processing || order.isPaid}
-        className={`w-full font-medium py-2.5 rounded-lg text-xs uppercase tracking-widest transition-all shadow-sm active:scale-95 ${
+        className={`w-full font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all shadow-sm active:scale-95 cursor-pointer ${
           processing
             ? 'bg-emerald-400 text-white animate-pulse'
             : order.isPaid
             ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
-            : 'bg-emerald-500 hover:bg-emerald-600 text-white'
+            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
         }`}
       >
         {processing

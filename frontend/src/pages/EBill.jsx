@@ -12,6 +12,42 @@ const EBill = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [mounted, setMounted] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
+
+  const downloadPDFHandler = async () => {
+    setPdfLoading(true);
+    try {
+      // Load html2pdf from cdnjs dynamically if it isn't already loaded
+      const html2pdfLib = await new Promise((resolve, reject) => {
+        if (window.html2pdf) {
+          resolve(window.html2pdf);
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        script.onload = () => resolve(window.html2pdf);
+        script.onerror = () => reject(new Error('Failed to load PDF library. Falling back to native print.'));
+        document.body.appendChild(script);
+      });
+
+      const element = document.getElementById('bill-receipt-card');
+      const opt = {
+        margin: [0.3, 0.3, 0.3, 0.3],
+        filename: `dailymart_invoice_${order._id.slice(-8)}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true, letterRendering: true },
+        jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+      };
+
+      await html2pdfLib().from(element).set(opt).save();
+    } catch (err) {
+      console.error('PDF Generation Error:', err);
+      // Fallback: Trigger native browser print which has Save as PDF
+      window.print();
+    } finally {
+      setPdfLoading(false);
+    }
+  };
 
   useEffect(() => {
     const fetchPaidOrder = async () => {
@@ -57,12 +93,37 @@ const EBill = () => {
 
   return (
     <div
+      id="bill-receipt-card"
       className={`max-w-2xl mx-auto bg-white border border-gray-300 shadow-xs rounded-2xl overflow-hidden my-8 p-6 md:p-8 space-y-6 relative font-sans text-gray-700 transition-all duration-500 ${
         mounted
           ? 'opacity-100 translate-y-0'
           : 'opacity-0 translate-y-3'
-      }`}
+      } hover:shadow-md`}
     >
+      <style>{`
+        @media print {
+          /* Hide navigation panels and interactive buttons during PDF compilation or printing */
+          nav, header, footer, [data-html2pdf-ignore] {
+            display: none !important;
+          }
+          body {
+            background-color: #ffffff !important;
+            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          #bill-receipt-card {
+            border: none !important;
+            box-shadow: none !important;
+            margin: 0 !important;
+            padding: 20px !important;
+            max-width: 100% !important;
+            transform: none !important;
+            opacity: 1 !important;
+          }
+        }
+      `}</style>
+
       {/* Top Accent */}
       <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600"></div>
 
@@ -106,10 +167,30 @@ const EBill = () => {
           <span className="text-gray-600">
             {order.shippingAddress.address},{' '}
             {order.shippingAddress.city},{' '}
-            {order.shippingAddress.postalCode},{' '}
-            {order.shippingAddress.country}
+            {order.shippingAddress.postalCode}
           </span>
         </div>
+
+        {order.deliveryLocation && (
+          <>
+            <div>
+              <span className="text-gray-900 font-medium">
+                Delivery Coordinates:
+              </span>{' '}
+              <span className="font-mono text-gray-600">
+                {order.deliveryLocation.lat.toFixed(6)}, {order.deliveryLocation.lng.toFixed(6)}
+              </span>
+            </div>
+            <div>
+              <span className="text-gray-900 font-medium">
+                Delivery Distance:
+              </span>{' '}
+              <span className="text-gray-600">
+                {Number(order.deliveryLocation.distance).toFixed(2)} km
+              </span>
+            </div>
+          </>
+        )}
 
         <div>
           <span className="text-gray-900 font-medium">
@@ -159,6 +240,7 @@ const EBill = () => {
               <th className="pb-2">Item</th>
               <th className="pb-2 text-center">Qty</th>
               <th className="pb-2 text-right">Price</th>
+              <th className="pb-2 text-center">GST Rate</th>
               <th className="pb-2 text-right">Total</th>
             </tr>
           </thead>
@@ -170,6 +252,12 @@ const EBill = () => {
                 className="hover:bg-gray-50/50 transition"
               >
                 <td className="py-3">
+                  {/* FIXED: Added Brand Ledger display for consistency in checkout/receipt layouts */}
+                  {item.brand && (
+                    <span className="block font-semibold text-[10px] text-emerald-600 uppercase tracking-wider mb-0.5">
+                      {item.brand}
+                    </span>
+                  )}
                   <span className="text-gray-900 font-medium block">
                     {item.name}
                   </span>
@@ -184,6 +272,10 @@ const EBill = () => {
 
                 <td className="py-3 text-right text-gray-500">
                   ₹{item.price.toFixed(2)}
+                </td>
+
+                <td className="py-3 text-center text-gray-500 font-bold">
+                  {item.gst || 0}%
                 </td>
 
                 <td className="py-3 text-right text-gray-900 font-medium">
@@ -212,7 +304,7 @@ const EBill = () => {
         </div>
 
         <div className="flex justify-between">
-          <span>Tax (15%):</span>
+          <span>GST (Calculated):</span>
           <span className="text-gray-700 font-medium">
             ₹{order.taxPrice.toFixed(2)}
           </span>
@@ -234,12 +326,21 @@ const EBill = () => {
           *** Thanks for your purchase *** ✨
         </p>
 
-        <Link
-          to="/"
-          className="inline-block bg-gray-900 hover:bg-emerald-600 text-white font-medium text-xs uppercase tracking-widest px-5 py-2 rounded-lg transition-all hover:scale-105 active:scale-95"
-        >
-          🏠 Back to Home
-        </Link>
+        <div className="flex justify-center gap-4" data-html2pdf-ignore="true">
+          <Link
+            to="/"
+            className="inline-block bg-gray-900 hover:bg-gray-800 text-white font-medium text-xs uppercase tracking-widest px-5 py-2.5 rounded-lg transition-all hover:scale-105 active:scale-95 cursor-pointer"
+          >
+            🏠 Back to Home
+          </Link>
+          <button
+            onClick={downloadPDFHandler}
+            disabled={pdfLoading}
+            className="inline-block bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs uppercase tracking-widest px-5 py-2.5 rounded-lg transition-all hover:scale-105 active:scale-95 disabled:bg-gray-300 cursor-pointer"
+          >
+            {pdfLoading ? '⏳ Generating...' : '📥 Download PDF'}
+          </button>
+        </div>
       </div>
     </div>
   );
