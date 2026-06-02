@@ -10,6 +10,7 @@ import {
   getUsers,
   restockProductVariant,
   updateOrderToOutForDelivery,
+  updateOrder,
 } from '../controllers/adminController.js';
 import { protect, admin } from '../middleware/authMiddleware.js';
 
@@ -24,6 +25,7 @@ router.route('/products').post(createProduct);
 router.route('/products/:id').put(updateProduct).delete(deleteProduct);
 router.route('/products/:id/restock').put(restockProductVariant);
 router.route('/orders').get(getOrders);
+router.route('/orders/:id').put(updateOrder);
 router.route('/orders/:id/out-for-delivery').put(updateOrderToOutForDelivery);
 router.route('/orders/:id/deliver').put(updateOrderToDelivered);
 router.route('/users').get(getUsers);

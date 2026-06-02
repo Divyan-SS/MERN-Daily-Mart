@@ -100,6 +100,16 @@ const orderSchema = mongoose.Schema(
     cancelledAt: {
       type: Date,
     },
+    refundStatus: {
+      type: String,
+      required: true,
+      default: 'Pending',
+    },
+    refundAmount: {
+      type: Number,
+      required: true,
+      default: 0.0,
+    },
     orderType: {
       type: String,
       required: true,
