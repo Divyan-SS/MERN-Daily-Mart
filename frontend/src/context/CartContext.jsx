@@ -84,7 +84,10 @@ export const CartProvider = ({ children }) => {
       setRoutinesList([]);
       setSelectedItems([]);
       setActiveRoutine(null);
+      setShippingAddress({ address: '', city: 'Tiruppur', postalCode: '', country: 'India' });
       localStorage.removeItem('cartItems');
+      localStorage.removeItem('shippingAddress');
+      localStorage.removeItem('deliveryLocation');
     };
     window.addEventListener('userLogout', clearSessionCacheOnSignout);
     return () => window.removeEventListener('userLogout', clearSessionCacheOnSignout);

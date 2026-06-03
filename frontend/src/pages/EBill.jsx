@@ -3,16 +3,19 @@ import React, { useState, useEffect, useContext } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import axios from 'axios';
 import { AuthContext } from '../context/AuthContext';
+import { ToastContext } from '../context/ToastContext';
 
 const EBill = () => {
   const { id } = useParams();
   const { userInfo } = useContext(AuthContext);
+  const { showConfirm } = useContext(ToastContext);
 
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [mounted, setMounted] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [timeRemaining, setTimeRemaining] = useState(0);
 
   const downloadPDFHandler = async () => {
     setPdfLoading(true);
@@ -77,6 +80,53 @@ const EBill = () => {
     if (userInfo) fetchPaidOrder();
   }, [id, userInfo]);
 
+  useEffect(() => {
+    if (!order || !order.isPaid || order.isCancelled) return;
+
+    const paidTime = new Date(order.paidAt).getTime();
+    const calculateTime = () => {
+      const elapsed = Date.now() - paidTime;
+      const totalWindow = 1 * 60 * 1000;
+      const left = Math.max(0, totalWindow - elapsed);
+      setTimeRemaining(left);
+    };
+
+    calculateTime();
+    const interval = setInterval(calculateTime, 1000);
+
+    return () => clearInterval(interval);
+  }, [order]);
+
+  const cancelOrderHandler = async () => {
+    const paidTime = order.paidAt ? new Date(order.paidAt).getTime() : 0;
+    const elapsed = Date.now() - paidTime;
+    const isWithinWindow = order.isPaid && elapsed <= 1 * 60 * 1000;
+    
+    let confirmMsg = '';
+    if (isWithinWindow) {
+      confirmMsg = `Are you sure you want to cancel this order? You are within the 1-minute grace period, so you will receive a FULL refund of ₹${order.totalPrice.toFixed(2)}.`;
+    } else {
+      confirmMsg = `Are you sure you want to cancel this order? The 1-minute window has elapsed, so you will receive a refund of ₹${(order.itemsPrice + order.taxPrice).toFixed(2)} (the delivery fee of ₹${order.shippingPrice.toFixed(2)} will be retained by the store).`;
+    }
+
+    const isConfirmed = await showConfirm(confirmMsg);
+    if (!isConfirmed) return;
+    try {
+      const config = {
+        headers: {
+          Authorization: `Bearer ${userInfo.token}`,
+        },
+      };
+      await axios.put(`/api/orders/${order._id}/cancel`, {}, config);
+      alert("Order cancelled successfully!");
+      
+      const { data } = await axios.get(`/api/orders/${id}`, config);
+      setOrder(data);
+    } catch (err) {
+      alert(err.response?.data?.message || err.message);
+    }
+  };
+
   if (loading)
     return (
       <p className="text-center py-12 text-sm text-gray-400 animate-pulse font-medium">
@@ -90,6 +140,166 @@ const EBill = () => {
         ⚠️ {error}
       </div>
     );
+
+  if (order && order.isCancelled) {
+    return (
+      <div
+        className="max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0"
+      >
+        <div>
+          <span className="text-4xl inline-block animate-bounce">❌</span>
+          <h1 className="text-xl font-bold text-red-650 uppercase tracking-tight mt-3">
+            Order Cancelled
+          </h1>
+          <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider font-mono">
+            Order ID: #{order._id}
+          </p>
+        </div>
+
+        <div className="bg-red-50 border border-red-200 rounded-xl p-5 text-left text-xs leading-relaxed space-y-2.5 font-medium text-red-950">
+          <p className="font-bold text-red-900 uppercase tracking-wide">Order Status: Cancelled</p>
+          <p>This order has been cancelled. Catalog inventory stock has been restored.</p>
+          <p><strong>Refund Status:</strong> {order.refundStatus === 'Full Refund' ? 'Full Refund Provided' : 'Refund Provided (Except Shipping)'}</p>
+          <p><strong>Refund Amount:</strong> ₹{(order.refundAmount || 0).toFixed(2)}</p>
+          {order.refundStatus === 'Refunded (Except Shipping)' && (
+            <p className="text-[10px] text-red-750 italic">* The shipping/delivery fee of ₹{order.shippingPrice.toFixed(2)} was retained by the store.</p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <Link
+            to="/"
+            className="w-full bg-gray-900 hover:bg-gray-800 text-white font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all active:scale-95 cursor-pointer text-center block"
+          >
+            🏠 Back to Home
+          </Link>
+          <Link
+            to="/profile"
+            className="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all active:scale-95 cursor-pointer text-center block"
+          >
+            👤 Go to Profile
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (order && order.isPaid && !order.isCancelled && timeRemaining > 0) {
+    const mins = Math.floor(timeRemaining / 60000);
+    const secs = Math.floor((timeRemaining % 60000) / 1000);
+    const timeStr = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+
+    return (
+      <div
+        className={`max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0`}
+      >
+        <div>
+          <span className="text-4xl animate-bounce inline-block">⏱️</span>
+          <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight mt-3">
+            Order Cancellation Window Active
+          </h1>
+          <p className="text-xs text-red-500 font-bold mt-1 uppercase tracking-wider">
+            Time Remaining: {timeStr}
+          </p>
+        </div>
+
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-left text-xs leading-relaxed space-y-2.5 font-medium text-amber-900">
+          <p className="font-bold text-amber-950">⚠️ Important Notice:</p>
+          <p>Your order has been paid successfully, but is currently in the <strong>1-minute modification window</strong>. You have {timeStr} left to cancel it.</p>
+          <p>If you cancel the order, a refund will be provided (excluding the ₹{order.shippingPrice.toFixed(2)} delivery fee).</p>
+          <p>If no action is taken, the order will be automatically confirmed. <strong>No refunds are provided after confirmation</strong> unless the mistake is from our side.</p>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <button
+            onClick={cancelOrderHandler}
+            className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all active:scale-95 cursor-pointer shadow-sm"
+          >
+            ❌ Cancel Order (Refund Provided)
+          </button>
+          <Link
+            to="/"
+            className="w-full bg-gray-900 hover:bg-gray-800 text-white font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all active:scale-95 cursor-pointer text-center block"
+          >
+            🏠 Back to Home
+          </Link>
+        </div>
+
+        <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider italic">
+          * Your downloadable E-Bill receipt will become accessible once this window expires.
+        </p>
+      </div>
+    );
+  }
+
+  if (order && order.isPaid && !order.isCancelled && !order.isDelivered) {
+    return (
+      <div
+        className="max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0"
+      >
+        <div>
+          <span className="text-4xl inline-block animate-pulse">📦</span>
+          <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight mt-3">
+            Order Confirmed & Preparing
+          </h1>
+          <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider font-mono">
+            Order ID: #{order._id}
+          </p>
+        </div>
+
+        <div className="bg-emerald-50 border border-emerald-250 rounded-xl p-5 text-left text-xs leading-relaxed space-y-2.5 font-medium text-emerald-955">
+          <p className="font-bold text-emerald-900 uppercase tracking-wide">Fulfillment Status: Processing</p>
+          <p>Your order has been successfully confirmed and is currently being packed at our store.</p>
+          <p className="text-red-650 font-bold">⚠️ Notice: No refunds are provided unless the mistake is from our side.</p>
+          <p>Your downloadable E-Bill receipt will become accessible here once the order is delivered.</p>
+        </div>
+
+        {/* Simple Unverified Demo Bill */}
+        <div className="bg-gray-50 border border-dashed border-gray-300 rounded-xl p-4 text-left text-xs text-gray-600 space-y-3 font-normal">
+          <div className="border-b border-gray-250 pb-2 flex justify-between items-center">
+            <span className="font-bold text-gray-800 uppercase tracking-wide">📋 Pre-Delivery Items Summary (Unverified)</span>
+            <span className="bg-amber-100 text-amber-800 text-[9px] px-2 py-0.5 rounded font-bold uppercase">Demo Receipt</span>
+          </div>
+          <div className="divide-y divide-gray-200">
+            {order.orderItems.map((item) => (
+              <div key={`${item.product}-${item.variantName}`} className="py-2 flex justify-between">
+                <div>
+                  <span className="font-semibold text-gray-800">{item.name}</span>
+                  <span className="text-[10px] text-gray-400 block">Size: {item.variantName}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-gray-500">x{item.qty}</span>
+                  <span className="block font-semibold text-gray-850">₹{(item.price * item.qty).toFixed(2)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-gray-200 pt-2 flex justify-between font-bold text-gray-850">
+            <span>Estimated Total:</span>
+            <span>₹{order.totalPrice.toFixed(2)}</span>
+          </div>
+          <p className="text-[9px] text-amber-600 font-medium italic text-center pt-1.5">
+            * This summary is for reference only. The official downloadable PDF and invoice options will unlock upon delivery.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <Link
+            to="/"
+            className="w-full bg-gray-900 hover:bg-gray-800 text-white font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all active:scale-95 cursor-pointer text-center block"
+          >
+            🏠 Keep Shopping
+          </Link>
+          <Link
+            to="/profile"
+            className="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3 rounded-lg text-xs uppercase tracking-widest transition-all active:scale-95 cursor-pointer text-center block"
+          >
+            👤 Go to Profile
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

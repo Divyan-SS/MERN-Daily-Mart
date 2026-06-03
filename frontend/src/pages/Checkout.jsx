@@ -33,13 +33,23 @@ const Checkout = () => {
       const loc = localStorage.getItem('deliveryLocation');
       if (loc) {
         const parsed = JSON.parse(loc);
-        return parsed.area || parsed.address || '';
+        return parsed.streetAndArea || parsed.area || parsed.address || '';
       }
     } catch (e) {}
     return '';
   });
   const [city, setCity] = useState(shippingAddress.city || 'Tiruppur');
-  const [postalCode, setPostalCode] = useState(shippingAddress.postalCode || '');
+  const [postalCode, setPostalCode] = useState(() => {
+    if (shippingAddress.postalCode) return shippingAddress.postalCode;
+    try {
+      const loc = localStorage.getItem('deliveryLocation');
+      if (loc) {
+        const parsed = JSON.parse(loc);
+        return parsed.postcode || '';
+      }
+    } catch (e) {}
+    return '';
+  });
   const [country, setCountry] = useState(shippingAddress.country || 'India');
 
   const [loading, setLoading] = useState(false);
@@ -60,11 +70,29 @@ const Checkout = () => {
         const parsed = JSON.parse(loc);
         setDeliveryLocation(parsed);
         if (!address) {
-          setAddress(parsed.area || parsed.address || '');
+          setAddress(parsed.streetAndArea || parsed.area || parsed.address || '');
+        }
+        if (!postalCode) {
+          setPostalCode(parsed.postcode || '');
         }
       }
     } catch (e) {}
   }, [cartItems, navigate]);
+
+  useEffect(() => {
+    const handleLocationChange = (e) => {
+      const parsed = e.detail;
+      setDeliveryLocation(parsed);
+      if (parsed) {
+        setAddress(parsed.streetAndArea || parsed.area || parsed.address || '');
+        setPostalCode(parsed.postcode || '');
+      }
+    };
+    window.addEventListener('deliveryLocationChanged', handleLocationChange);
+    return () => {
+      window.removeEventListener('deliveryLocationChanged', handleLocationChange);
+    };
+  }, []);
 
   // 🔥 Only normal items (without routineName) are considered for checkout
   const normalCartItems = cartItems.filter(item => !item.routineName);
@@ -204,7 +232,9 @@ const Checkout = () => {
           {/* Warning banner if deliveryLocation is not set */}
           {!deliveryLocation && (
             <div className="bg-amber-50 border border-amber-300 text-amber-800 text-xs p-4 rounded-xl font-semibold flex items-center gap-3 shadow-xs">
-              <span className="text-lg">📍</span>
+              <svg className="w-5 h-5 text-amber-600 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+              </svg>
               <div>
                 <p className="font-bold">Delivery Location Map Pin Required</p>
                 <p className="mt-0.5">Please click the "Set Delivery Location" option in the top navigation bar to lock your delivery coordinates in Tiruppur.</p>
@@ -214,7 +244,12 @@ const Checkout = () => {
 
           {/* Delivery address block */}
           <div className="bg-white border border-gray-300 p-6 rounded-xl shadow-xs space-y-4">
-            <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider border-b border-gray-100 pb-1.5">📍 Delivery Address</h2>
+            <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider border-b border-gray-100 pb-1.5 flex items-center gap-1.5">
+              <svg className="w-4 h-4 text-red-500 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+              </svg>
+              <span>Delivery Address</span>
+            </h2>
             <div>
               <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Street Address / Area</label>
               <input

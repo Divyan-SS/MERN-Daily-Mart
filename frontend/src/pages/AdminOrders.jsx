@@ -9,6 +9,22 @@ const AdminOrders = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [editIsPaid, setEditIsPaid] = useState(false);
+  const [editDeliveryStatus, setEditDeliveryStatus] = useState('Processing');
+  const [editRefundStatus, setEditRefundStatus] = useState('Pending');
+  const [editRefundAmount, setEditRefundAmount] = useState(0);
+  const [updateLoading, setUpdateLoading] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [activeTab, setActiveTab] = useState('pending');
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const fetchGlobalOrders = async (showLoader = true) => {
     try {
       if (showLoader) setLoading(true);
@@ -68,6 +84,51 @@ const AdminOrders = () => {
     }
   };
 
+  const openEditModal = (order) => {
+    setEditingOrder(order);
+    setEditIsPaid(order.isPaid);
+    
+    let status = 'Processing';
+    if (order.isCancelled) status = 'Cancelled';
+    else if (order.isDelivered) status = 'Delivered';
+    else if (order.isOutForDelivery) status = 'Out for Delivery';
+    setEditDeliveryStatus(status);
+    
+    setEditRefundStatus(order.refundStatus || 'Pending');
+    setEditRefundAmount(order.refundAmount || 0);
+  };
+
+  const saveOrderEditHandler = async (e) => {
+    e.preventDefault();
+    setUpdateLoading(true);
+    try {
+      const config = {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userInfo.token}`,
+        },
+      };
+
+      const payload = {
+        isPaid: editIsPaid,
+        isCancelled: editDeliveryStatus === 'Cancelled',
+        isDelivered: editDeliveryStatus === 'Delivered',
+        isOutForDelivery: editDeliveryStatus === 'Out for Delivery' || editDeliveryStatus === 'Delivered',
+        refundStatus: editRefundStatus,
+        refundAmount: Number(editRefundAmount),
+      };
+
+      await axios.put(`/api/admin/orders/${editingOrder._id}`, payload, config);
+      alert('Order manual overrides saved successfully.');
+      setEditingOrder(null);
+      fetchGlobalOrders();
+    } catch (err) {
+      alert(err.response?.data?.message || err.message);
+    } finally {
+      setUpdateLoading(false);
+    }
+  };
+
   if (loading) return <p className="text-center py-12 text-sm font-semibold text-gray-600 animate-pulse">Loading orders dashboard...</p>;
   if (error) return <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded-xl text-xs font-semibold max-w-4xl mx-auto mt-6">⚠️ {error}</div>;
 
@@ -85,91 +146,347 @@ const AdminOrders = () => {
         }
       `}</style>
 
-      <div className="border-b border-gray-200 pb-3">
-        <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">Customer Orders</h1>
-        <p className="text-xs text-gray-700 font-semibold mt-1">Review, track, and update fulfillment statuses for all one-time and recurring orders.</p>
+      <div className="border-b border-gray-200 pb-3 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-gray-900 uppercase tracking-tight">Customer Orders</h1>
+          <p className="text-xs text-gray-700 font-semibold mt-1">Review, track, and update fulfillment statuses across lifecycle tabs.</p>
+        </div>
+      </div>
+
+      {/* Tabs Control Header */}
+      <div className="flex border-b border-gray-300 gap-6 text-[11px] font-bold uppercase tracking-wider">
+        <button
+          onClick={() => setActiveTab('pending')}
+          className={`pb-3 transition-all border-b-2 outline-none flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'pending'
+              ? 'border-emerald-500 text-emerald-600'
+              : 'border-transparent text-gray-400 hover:text-gray-750'
+          }`}
+        >
+          ⏳ Pending ({orders.filter(o => !o.isDelivered && !o.isCancelled && !o.isOutForDelivery).length})
+        </button>
+        <button
+          onClick={() => setActiveTab('complete')}
+          className={`pb-3 transition-all border-b-2 outline-none flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'complete'
+              ? 'border-purple-500 text-purple-600'
+              : 'border-transparent text-gray-400 hover:text-gray-750'
+          }`}
+        >
+          🚚 Marked as Complete ({orders.filter(o => o.isOutForDelivery && !o.isDelivered && !o.isCancelled).length})
+        </button>
+        <button
+          onClick={() => setActiveTab('finished')}
+          className={`pb-3 transition-all border-b-2 outline-none flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'finished'
+              ? 'border-gray-500 text-gray-700'
+              : 'border-transparent text-gray-400 hover:text-gray-750'
+          }`}
+        >
+          ✅ Finished ({orders.filter(o => o.isDelivered || o.isCancelled).length})
+        </button>
       </div>
 
       <div className="bg-white border border-gray-300 rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider bg-gray-100 text-[11px]">
-                <th className="p-4">Order ID</th>
-                <th className="p-4">Customer Name</th>
-                <th className="p-4">Date</th>
-                <th className="p-4">Amount</th>
-                <th className="p-4">Payment</th>
-                <th className="p-4">Delivery Status</th>
-                <th className="p-4">Type</th>
-                <th className="p-4 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 font-medium text-gray-800">
-              {orders.map((order, index) => (
-                <tr key={order._id} className="hover:bg-emerald-50/50 transition-colors animate-row" style={{ animationDelay: `${index * 50}ms` }}>
-                  <td className="p-4 font-mono text-gray-900 text-[11px]">{order._id.slice(-8)}</td>
-                  <td className="p-4 text-gray-950 font-bold">{order.user?.name || 'Deleted Account'}</td>
-                  <td className="p-4 text-gray-700">{new Date(order.createdAt).toLocaleDateString()}</td>
-                  <td className="p-4 text-gray-950 font-bold text-sm">₹{order.totalPrice.toFixed(2)}</td>
-                  <td className="p-4">
-                    <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.isPaid ? 'bg-emerald-100 border-emerald-300 text-emerald-800' : 'bg-red-100 border-red-300 text-red-800'}`}>
-                      {order.isPaid ? 'Paid' : 'Awaiting'}
-                    </span>
-                  </td>
-                  <td className="p-4">
-                    {order.isCancelled ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border bg-red-100 border-red-300 text-red-800">
-                        Cancelled
-                      </span>
-                    ) : order.isDelivered ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border bg-blue-100 border-blue-300 text-blue-800">
-                        Delivered
-                      </span>
-                    ) : order.isOutForDelivery ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border bg-purple-100 border-purple-300 text-purple-800">
-                        Out for Delivery
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border bg-amber-100 border-amber-300 text-amber-800">
-                        Processing
-                      </span>
-                    )}
-                  </td>
-                  <td className="p-4">
-                    <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.orderType === 'Routine' ? 'bg-purple-100 border-purple-300 text-purple-800' : 'bg-gray-200 border-gray-300 text-gray-800'}`}>
-                      {order.orderType === 'Routine' ? 'Sub' : 'One-Time'}
-                    </span>
-                  </td>
-                  <td className="p-4 text-center">
-                    {order.isCancelled ? (
-                      <span className="text-red-600 font-bold text-[10px] uppercase tracking-wider">Cancelled</span>
-                    ) : order.isDelivered ? (
-                      <span className="text-emerald-600 font-bold text-[10px] uppercase tracking-wider text-center block">Completed</span>
-                    ) : !order.isPaid ? (
-                      <span className="text-red-500 font-bold text-[10px] uppercase tracking-wider text-center block">Awaiting Funds</span>
-                    ) : !order.isOutForDelivery ? (
-                      <button
-                        onClick={() => outForDeliveryHandler(order._id)}
-                        className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-all shadow-sm active:scale-95"
-                      >
-                        Out for Delivery
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => dispatchFulfillmentHandler(order._id)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-all shadow-sm active:scale-95"
-                      >
-                        Mark Delivered
-                      </button>
-                    )}
-                  </td>
+          {activeTab === 'pending' && (
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider bg-gray-100 text-[11px]">
+                  <th className="p-4">Order ID</th>
+                  <th className="p-4">Customer Name</th>
+                  <th className="p-4">Date</th>
+                  <th className="p-4">Amount</th>
+                  <th className="p-4">Payment</th>
+                  <th className="p-4">Type</th>
+                  <th className="p-4 text-center">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-200 font-medium text-gray-805">
+                {orders.filter(o => !o.isDelivered && !o.isCancelled && !o.isOutForDelivery).length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="p-8 text-center text-gray-450 font-bold italic">No pending orders waiting.</td>
+                  </tr>
+                ) : (
+                  orders
+                    .filter(o => !o.isDelivered && !o.isCancelled && !o.isOutForDelivery)
+                    .map((order, index) => {
+                      const paidTime = order.paidAt ? new Date(order.paidAt).getTime() : 0;
+                      const elapsed = Date.now() - paidTime;
+                      const totalWindow = 1 * 60 * 1000;
+                      const cancelWindowActive = order.isPaid && elapsed < totalWindow;
+                      const secondsRemaining = Math.max(0, Math.ceil((totalWindow - elapsed) / 1000));
+
+                      return (
+                        <tr key={order._id} className="transition-all duration-300 animate-row bg-white hover:bg-emerald-50/50 text-gray-805" style={{ animationDelay: `${index * 50}ms` }}>
+                          <td className="p-4 font-mono text-gray-900 text-[11px]">{order._id.slice(-8)}</td>
+                          <td className="p-4 text-gray-950 font-bold">{order.user?.name || 'Deleted Account'}</td>
+                          <td className="p-4 text-gray-700">{new Date(order.createdAt).toLocaleDateString()}</td>
+                          <td className="p-4 text-gray-955 font-bold text-sm">₹{order.totalPrice.toFixed(2)}</td>
+                          <td className="p-4">
+                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.isPaid ? 'bg-emerald-100 border-emerald-300 text-emerald-800' : 'bg-red-100 border-red-300 text-red-800'}`}>
+                              {order.isPaid ? 'Paid' : 'Awaiting'}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.orderType === 'Routine' ? 'bg-purple-100 border-purple-300 text-purple-800' : 'bg-gray-200 border-gray-300 text-gray-800'}`}>
+                              {order.orderType === 'Routine' ? 'Sub' : 'One-Time'}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <div className="flex items-center justify-center">
+                              <div className="flex flex-col items-center justify-center gap-1.5 min-w-[120px]">
+                                {!order.isPaid ? (
+                                  <span className="text-red-500 font-bold text-[10px] uppercase tracking-wider text-center block">Awaiting Funds</span>
+                                ) : cancelWindowActive ? (
+                                  <span 
+                                    className="text-amber-600 bg-amber-50 border border-amber-200 font-bold text-[9px] uppercase px-2 py-1 rounded block mt-auto"
+                                    title="Waiting for customer cancellation grace period to expire"
+                                  >
+                                    ⏳ Grace (00:{secondsRemaining.toString().padStart(2, '0')})
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() => outForDeliveryHandler(order._id)}
+                                    className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-all shadow-sm active:scale-95 cursor-pointer w-full mb-auto"
+                                  >
+                                    Out for Delivery
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => openEditModal(order)}
+                                  className="bg-gray-100 hover:bg-gray-200 border border-gray-300 text-gray-700 font-bold text-[10px] uppercase tracking-wider px-2 py-1 rounded transition-all active:scale-95 cursor-pointer w-full"
+                                  title="Manually Override Order Status"
+                                >
+                                  ✏️ Edit
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {activeTab === 'complete' && (
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider bg-gray-100 text-[11px]">
+                  <th className="p-4">Order ID</th>
+                  <th className="p-4">Customer Name</th>
+                  <th className="p-4">Dispatched At</th>
+                  <th className="p-4">Amount</th>
+                  <th className="p-4 font-semibold text-gray-705">Type</th>
+                  <th className="p-4 text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 font-medium text-gray-805">
+                {orders.filter(o => o.isOutForDelivery && !o.isDelivered && !o.isCancelled).length === 0 ? (
+                  <tr>
+                    <td colSpan="6" className="p-8 text-center text-gray-450 font-bold italic">No orders currently out for delivery.</td>
+                  </tr>
+                ) : (
+                  orders
+                    .filter(o => o.isOutForDelivery && !o.isDelivered && !o.isCancelled)
+                    .map((order, index) => {
+                      return (
+                        <tr key={order._id} className="transition-all duration-300 animate-row bg-purple-50/20 hover:bg-purple-100/30 text-gray-805 border-l-4 border-l-purple-400" style={{ animationDelay: `${index * 50}ms` }}>
+                          <td className="p-4 font-mono text-gray-900 text-[11px]">{order._id.slice(-8)}</td>
+                          <td className="p-4 text-gray-955 font-bold">{order.user?.name || 'Deleted Account'}</td>
+                          <td className="p-4 text-gray-700">{order.outForDeliveryAt ? new Date(order.outForDeliveryAt).toLocaleString() : 'N/A'}</td>
+                          <td className="p-4 text-gray-955 font-bold text-sm">₹{order.totalPrice.toFixed(2)}</td>
+                          <td className="p-4">
+                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.orderType === 'Routine' ? 'bg-purple-100 border-purple-300 text-purple-800' : 'bg-gray-200 border-gray-300 text-gray-800'}`}>
+                              {order.orderType === 'Routine' ? 'Sub' : 'One-Time'}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <div className="flex items-center justify-center">
+                              <div className="flex flex-col items-center justify-center gap-1.5 min-w-[120px]">
+                                <button
+                                  onClick={() => dispatchFulfillmentHandler(order._id)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-all shadow-sm active:scale-95 cursor-pointer w-full"
+                                >
+                                  Mark Complete
+                                </button>
+                                <button
+                                  onClick={() => openEditModal(order)}
+                                  className="bg-gray-100 hover:bg-gray-200 border border-gray-300 text-gray-700 font-bold text-[10px] uppercase tracking-wider px-2 py-1 rounded transition-all active:scale-95 cursor-pointer w-full"
+                                  title="Manually Override Order Status"
+                                >
+                                  ✏️ Edit
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {activeTab === 'finished' && (
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider bg-gray-100 text-[11px]">
+                  <th className="p-4">Order ID</th>
+                  <th className="p-4">Customer Name</th>
+                  <th className="p-4">Completed/Cancelled At</th>
+                  <th className="p-4">Amount</th>
+                  <th className="p-4">Status & Reasons</th>
+                  <th className="p-4 font-semibold text-gray-705">Type</th>
+                  <th className="p-4 text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 font-medium text-gray-805">
+                {orders.filter(o => o.isDelivered || o.isCancelled).length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="p-8 text-center text-gray-450 font-bold italic">No completed or cancelled orders found.</td>
+                  </tr>
+                ) : (
+                  orders
+                    .filter(o => o.isDelivered || o.isCancelled)
+                    .map((order, index) => {
+                      let rowBgClass = 'bg-gray-50/70 hover:bg-gray-100/70 text-gray-500 border-l-4 border-l-gray-450';
+                      if (order.isCancelled) {
+                        rowBgClass = 'bg-red-50/30 hover:bg-red-100/30 text-gray-500 border-l-4 border-l-red-400';
+                      }
+
+                      return (
+                        <tr key={order._id} className={`transition-all duration-300 animate-row ${rowBgClass}`} style={{ animationDelay: `${index * 50}ms` }}>
+                          <td className="p-4 font-mono text-gray-905 text-[11px]">{order._id.slice(-8)}</td>
+                          <td className="p-4 text-gray-950 font-bold">{order.user?.name || 'Deleted Account'}</td>
+                          <td className="p-4 text-gray-600">
+                            {order.isCancelled 
+                              ? (order.cancelledAt ? new Date(order.cancelledAt).toLocaleString() : 'N/A')
+                              : (order.deliveredAt ? new Date(order.deliveredAt).toLocaleString() : 'N/A')
+                            }
+                          </td>
+                          <td className="p-4 text-gray-955 font-bold text-sm">₹{order.totalPrice.toFixed(2)}</td>
+                          <td className="p-4">
+                            {order.isCancelled ? (
+                              <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border bg-red-100 border-red-300 text-red-800" title={`Refund Details: ${order.refundStatus || 'Pending'} (₹${(order.refundAmount || 0).toFixed(2)})`}>
+                                Cancelled ({order.refundStatus || 'No Refund'})
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border bg-emerald-100 border-emerald-300 text-emerald-800">
+                                Completed
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-4">
+                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.orderType === 'Routine' ? 'bg-purple-100 border-purple-300 text-purple-800' : 'bg-gray-200 border-gray-300 text-gray-800'}`}>
+                              {order.orderType === 'Routine' ? 'Sub' : 'One-Time'}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <div className="flex items-center justify-center">
+                              <button
+                                onClick={() => openEditModal(order)}
+                                className="bg-gray-100 hover:bg-gray-200 border border-gray-300 text-gray-700 font-bold text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-all active:scale-95 cursor-pointer"
+                                title="Manually Override Order Status"
+                              >
+                                ✏️ Edit
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
+
+      {editingOrder && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 99999999, backdropFilter: 'blur(2px)' }} className="p-4">
+          <form onSubmit={saveOrderEditHandler} onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl border border-gray-200 w-full max-w-md p-6 shadow-2xl space-y-4 text-left font-sans text-gray-700">
+            <div className="flex justify-between items-center pb-2 border-b border-gray-150">
+              <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight">✏️ Manually Edit Order Status</h3>
+              <button type="button" onClick={() => setEditingOrder(null)} className="text-gray-400 hover:text-gray-900 text-sm font-bold">×</button>
+            </div>
+            
+            <div className="space-y-3.5 text-xs">
+              <div className="flex items-center gap-2">
+                <input 
+                  type="checkbox" 
+                  id="editIsPaid"
+                  checked={editIsPaid}
+                  onChange={(e) => setEditIsPaid(e.target.checked)}
+                  className="w-4 h-4 text-emerald-600 focus:ring-emerald-500 rounded border-gray-300"
+                />
+                <label htmlFor="editIsPaid" className="font-bold text-gray-900 uppercase">Mark Order as Paid</label>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-gray-600 font-bold uppercase mb-1">Delivery Status</label>
+                <select
+                  value={editDeliveryStatus}
+                  onChange={(e) => setEditDeliveryStatus(e.target.value)}
+                  className="w-full border border-gray-300 p-2 rounded font-semibold bg-white outline-none focus:border-emerald-500"
+                >
+                  <option value="Processing">Processing</option>
+                  <option value="Out for Delivery">Out for Delivery</option>
+                  <option value="Delivered">Delivered</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+              </div>
+
+              {editDeliveryStatus === 'Cancelled' && (
+                <>
+                  <div>
+                    <label className="block text-[11px] text-gray-600 font-bold uppercase mb-1">Refund Status</label>
+                    <select
+                      value={editRefundStatus}
+                      onChange={(e) => setEditRefundStatus(e.target.value)}
+                      className="w-full border border-gray-300 p-2 rounded font-semibold bg-white outline-none focus:border-emerald-500"
+                    >
+                      <option value="Pending">Pending</option>
+                      <option value="Refunded (Except Shipping)">Refunded (Except Shipping)</option>
+                      <option value="No Refund">No Refund</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-gray-600 font-bold uppercase mb-1">Refund Amount (₹)</label>
+                    <input 
+                      type="number" 
+                      step="0.01"
+                      value={editRefundAmount}
+                      onChange={(e) => setEditRefundAmount(e.target.value)}
+                      className="w-full border border-gray-300 p-2 rounded font-semibold text-gray-900 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-gray-150 flex justify-end gap-2 text-[10px] uppercase font-bold tracking-wider">
+              <button 
+                type="button" 
+                onClick={() => setEditingOrder(null)} 
+                className="bg-transparent text-gray-500 hover:text-gray-800 px-4 py-2"
+              >
+                Cancel
+              </button>
+              <button 
+                type="submit" 
+                disabled={updateLoading}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-lg shadow-sm cursor-pointer"
+              >
+                {updateLoading ? 'Saving...' : 'Save Overrides'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

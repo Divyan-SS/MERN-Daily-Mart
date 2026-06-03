@@ -528,53 +528,55 @@ const AdminProducts = () => {
         <p className="text-center text-xs font-bold text-gray-600 mt-12 animate-pulse">Loading products...</p>
       ) : (
         <div className="border border-gray-300 rounded-xl overflow-hidden mt-6 bg-white shadow-sm">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead>
-              <tr className="bg-gray-100 border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider text-[11px]">
-                <th className="p-4">ID</th>
-                <th className="p-4">Brand</th>
-                <th className="p-4">Product</th>
-                <th className="p-4">Category</th>
-                <th className="p-4 text-center">GST</th>
-                <th className="p-4 text-center">Pack Sizes</th>
-                <th className="p-4 text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 font-medium text-gray-800">
-              {products.map((p) => (
-                <tr key={p._id} className="hover:bg-emerald-50/40 transition-colors">
-                  <td className="p-4 font-mono text-gray-500 text-[11px]">{p._id.slice(-6)}</td>
-                  <td className="p-4 font-bold text-gray-950">{p.brand}</td>
-                  <td className="p-4 text-gray-900 font-medium truncate max-w-[240px]">{p.name}</td>
-                  <td className="p-4">
-                    <span className="bg-gray-50 border border-gray-200 text-gray-700 px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
-                      {p.category}
-                    </span>
-                  </td>
-                  <td className="p-4 text-center">
-                    <span className="bg-gray-100 border border-gray-200 text-gray-700 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
-                      {p.gst || 0}%
-                    </span>
-                  </td>
-                  <td className="p-4 text-center text-emerald-700 font-bold">{p.variants?.length || 0}</td>
-                  <td className="p-4 text-center space-x-4">
-                    <button
-                      onClick={() => startEditHandler(p)}
-                      className="text-emerald-700 hover:text-emerald-900 font-bold uppercase tracking-wider text-[10px] cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => deleteProductHandler(p._id)}
-                      className="text-red-600 hover:text-red-800 font-bold uppercase tracking-wider text-[10px] cursor-pointer"
-                    >
-                      Delete
-                    </button>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="bg-gray-100 border-b border-gray-300 text-gray-900 font-bold uppercase tracking-wider text-[11px]">
+                  <th className="p-4">ID</th>
+                  <th className="p-4">Brand</th>
+                  <th className="p-4">Product</th>
+                  <th className="p-4">Category</th>
+                  <th className="p-4 text-center">GST</th>
+                  <th className="p-4 text-center">Pack Sizes</th>
+                  <th className="p-4 text-center">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-200 font-medium text-gray-800">
+                {products.map((p) => (
+                  <tr key={p._id} className="hover:bg-emerald-50/40 transition-colors">
+                    <td className="p-4 font-mono text-gray-500 text-[11px]">{p._id.slice(-6)}</td>
+                    <td className="p-4 font-bold text-gray-950">{p.brand}</td>
+                    <td className="p-4 text-gray-900 font-medium truncate max-w-[240px]">{p.name}</td>
+                    <td className="p-4">
+                      <span className="bg-gray-50 border border-gray-200 text-gray-700 px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
+                        {p.category}
+                      </span>
+                    </td>
+                    <td className="p-4 text-center">
+                      <span className="bg-gray-100 border border-gray-200 text-gray-700 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wide">
+                        {p.gst || 0}%
+                      </span>
+                    </td>
+                    <td className="p-4 text-center text-emerald-700 font-bold">{p.variants?.length || 0}</td>
+                    <td className="p-4 text-center space-x-4">
+                      <button
+                        onClick={() => startEditHandler(p)}
+                        className="text-emerald-700 hover:text-emerald-900 font-bold uppercase tracking-wider text-[10px] cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => deleteProductHandler(p._id)}
+                        className="text-red-600 hover:text-red-800 font-bold uppercase tracking-wider text-[10px] cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

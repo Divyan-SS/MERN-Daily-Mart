@@ -132,7 +132,7 @@ export const ToastProvider = ({ children }) => {
     <ToastContext.Provider value={{ showToast, showConfirm }}>
       {children}
       {createPortal(
-        <div className="fixed bottom-5 right-5 z-[999999] flex flex-col gap-3.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none font-sans">
+        <div className="fixed bottom-5 right-5 z-[99999999] flex flex-col gap-3.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none font-sans">
           <style>{`
             @keyframes slideInToast {
               from { transform: translateX(120%) scale(0.9); opacity: 0; }
@@ -180,7 +180,7 @@ export const ToastProvider = ({ children }) => {
         document.body
       )}
       {confirmState && createPortal(
-        <div className="fixed inset-0 z-[999999] bg-gray-900/60 backdrop-blur-xs flex items-center justify-center p-4 font-sans select-none animate-fade-in">
+        <div className="fixed inset-0 z-[99999999] bg-gray-900/60 backdrop-blur-xs flex items-center justify-center p-4 font-sans select-none animate-fade-in">
           <style>{`
             @keyframes scaleInModal {
               from { transform: scale(0.95); opacity: 0; }

@@ -169,6 +169,9 @@ const Cart = () => {
     return activeVariantSpecs.countInStock > 0;
   });
 
+  const totalPrice = displayedCartItems.reduce((acc, item) => acc + item.price * item.qty, 0);
+  const totalQty = displayedCartItems.reduce((acc, item) => acc + item.qty, 0);
+
   const handleSecureCheckoutHandler = () => {
     if (displayedCartItems.length === 0) {
       alert('Your cart is empty.');
@@ -183,7 +186,7 @@ const Cart = () => {
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto py-8 px-4 font-sans text-gray-800">
+    <div className="max-w-[1200px] mx-auto py-8 pb-24 md:pb-8 px-4 font-sans text-gray-800">
       <style>{`
         @keyframes fadeInRow { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes popIn { from { transform: scale(0.98); opacity: 0; } to { transform: scale(1); opacity: 1; } }
@@ -252,111 +255,219 @@ const Cart = () => {
                 <div
                   key={itemKey}
                   style={{ animationDelay: `${index * 40}ms` }}
-                  className="bg-white border border-gray-300 rounded-xl p-4 grid grid-cols-12 items-center gap-4 shadow-2xs animate-row hover:shadow-sm transition-all duration-200"
+                  className="bg-white border border-gray-300 rounded-xl p-3 md:p-4 shadow-2xs animate-row hover:shadow-sm transition-all duration-200"
                 >
-                  {/* SECTOR 1: CHECKBOX & METADATA OVERLAYS */}
-                  <div className="col-span-12 md:col-span-4 flex items-center gap-4 w-full min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleItemSelection(item.product, item.variantName, currentContext)}
-                      className="w-4 h-4 rounded border-gray-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer flex-shrink-0"
-                    />
-                    <div className="w-16 h-16 flex-shrink-0 bg-white border border-gray-200 flex items-center justify-center p-1 rounded-lg relative">
+                  {/* MOBILE VIEW COMPACT CARD (md:hidden) - SINGLE ROW HORIZONTAL LAYOUT */}
+                  <div className="md:hidden flex items-center justify-between gap-2.5 py-1">
+                    {/* Left: Product Image */}
+                    <div className="w-12 h-12 flex-shrink-0 bg-white border border-gray-150 flex items-center justify-center p-1 rounded-lg relative">
                       <img src={item.image} alt={item.name} className="max-h-full max-w-full object-contain" />
                       {hasDiscount && (
-                        <span className="absolute -top-1.5 -left-1.5 bg-red-600 text-white font-black text-[8px] px-1 rounded-sm shadow-xs uppercase tracking-tight">
-                          {currentDiscountPct}% Off
+                        <span className="absolute -top-1.5 -left-1.5 bg-red-600 text-white font-black text-[7px] px-1 rounded-sm shadow-xs uppercase tracking-tight">
+                          {currentDiscountPct}%
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-left min-w-0 flex-grow">
-                      {/* FIXED: Added dynamic brand reference ledger label above the core title name */}
+
+                    {/* Middle-Left: Details */}
+                    <div className="flex-grow min-w-0 text-left">
                       {liveProductContextRef.brand && (
-                        <span className="block font-semibold text-[11px] text-emerald-600 uppercase tracking-wider mb-0.5">
+                        <span className="block font-extrabold text-[8px] text-emerald-600 uppercase tracking-wider leading-none mb-0.5 truncate">
                           {liveProductContextRef.brand}
                         </span>
                       )}
-                      <h3 className="text-gray-900 text-sm font-bold truncate">{item.name}</h3>
-                      <p className={`text-[10px] ${currentRemainingLiveStock === 0 ? 'text-amber-600 font-extrabold' : 'text-gray-500 font-semibold'} uppercase mt-0.5 tracking-wide`}>
-                        {currentRemainingLiveStock === 0 ? '⚠️ No Stock' : `Stock: ${currentRemainingLiveStock}`}
-                      </p>
+                      <h3 className="text-gray-900 text-[11px] font-black truncate leading-tight">{item.name}</h3>
+                      
+                      <div className="relative border border-gray-300 rounded bg-white inline-block mt-0.5">
+                        <select
+                          value={item.variantName}
+                          onChange={(e) => handleVariantDropdownChange(item, e.target.value)}
+                          className="py-0.5 pl-1.5 pr-4 text-[9px] font-extrabold text-gray-700 cursor-pointer outline-none bg-white rounded appearance-none"
+                        >
+                          {dropdownVariantsList.map((v) => (
+                            <option key={v.name} value={v.name}>{v.name}</option>
+                          ))}
+                        </select>
+                        <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[6px] text-gray-400 pointer-events-none">▼</span>
+                      </div>
                     </div>
-                  </div>
 
-                  {/* SECTOR 2: IN-LINE VARIANT SELECTOR */}
-                  <div className="col-span-6 md:col-span-2 w-full">
-                    <div className="relative border border-gray-300 rounded-lg bg-white">
-                      <select
-                        value={item.variantName}
-                        onChange={(e) => handleVariantDropdownChange(item, e.target.value)}
-                        className="w-full py-1.5 pl-3 pr-8 text-xs font-bold text-gray-700 cursor-pointer outline-none bg-white rounded-lg appearance-none"
+                    {/* Middle-Right: Compact Stepper */}
+                    <div className="flex items-center gap-0.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleQuantityStepButton(item, 'decrement')}
+                        className="w-5 h-5 rounded border border-gray-300 bg-gray-150 text-[10px] font-black flex items-center justify-center cursor-pointer hover:bg-gray-200 active:scale-95 select-none"
                       >
-                        {dropdownVariantsList.map((v) => (
-                          <option key={v.name} value={v.name}>Size: {v.name}</option>
-                        ))}
-                      </select>
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] text-gray-400 pointer-events-none">▼</span>
+                        -
+                      </button>
+                      <input
+                        type="text"
+                        value={item.qty}
+                        onChange={(e) => handleManualKeyboardQuantityInput(item, e.target.value)}
+                        onBlur={() => handleManualInputBlurFallback(item)}
+                        className="w-7 h-5 border border-gray-300 rounded text-center text-[9px] font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleQuantityStepButton(item, 'increment')}
+                        disabled={currentRemainingLiveStock === 0}
+                        className="w-5 h-5 rounded border border-gray-300 bg-gray-150 text-[10px] font-black flex items-center justify-center cursor-pointer hover:bg-gray-200 active:scale-95 disabled:opacity-35"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    {/* Right: Cost & Delete Action */}
+                    <div className="text-right flex-shrink-0 flex flex-col items-end gap-1.5 pl-1">
+                      <span className="font-extrabold text-[11px] text-green-700 leading-none">₹{sellingPriceValue}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeFromContext(item.product, item.variantName, currentContext)}
+                        className="text-[9px] uppercase font-black text-red-500 hover:text-red-700 bg-red-50/50 hover:bg-red-100/60 p-1 rounded transition-colors"
+                        title="Remove Item"
+                      >
+                        🗑️
+                      </button>
                     </div>
                   </div>
 
-                  {/* SECTOR 3: COSTS */}
-                  <div className="col-span-6 md:col-span-2 text-center w-full bg-gray-50 md:bg-transparent py-2 md:py-0 rounded-lg">
-                    <span className="text-green-700 font-black text-sm md:text-base">₹{sellingPriceValue}</span>
-                  </div>
+                  {/* DESKTOP VIEW GRID ROW (hidden md:grid) */}
+                  <div className="hidden md:grid grid-cols-12 items-center gap-4 w-full">
+                    {/* SECTOR 1: DETAILS WITHOUT CHECKBOX */}
+                    <div className="col-span-12 md:col-span-4 flex items-center gap-4 w-full min-w-0">
+                      <div className="w-16 h-16 flex-shrink-0 bg-white border border-gray-200 flex items-center justify-center p-1 rounded-lg relative">
+                        <img src={item.image} alt={item.name} className="max-h-full max-w-full object-contain" />
+                        {hasDiscount && (
+                          <span className="absolute -top-1.5 -left-1.5 bg-red-600 text-white font-black text-[8px] px-1 rounded-sm shadow-xs uppercase tracking-tight">
+                            {currentDiscountPct}% Off
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate text-left min-w-0 flex-grow">
+                        {liveProductContextRef.brand && (
+                          <span className="block font-semibold text-[11px] text-emerald-600 uppercase tracking-wider mb-0.5">
+                            {liveProductContextRef.brand}
+                          </span>
+                        )}
+                        <h3 className="text-gray-900 text-sm font-bold truncate">{item.name}</h3>
+                        <p className={`text-[10px] ${currentRemainingLiveStock === 0 ? 'text-amber-600 font-extrabold' : 'text-gray-500 font-semibold'} uppercase mt-0.5 tracking-wide`}>
+                          {currentRemainingLiveStock === 0 ? '⚠️ No Stock' : `Stock: ${currentRemainingLiveStock}`}
+                        </p>
+                      </div>
+                    </div>
 
-                  {/* SECTOR 4: STEPPERS */}
-                  <div className="col-span-6 md:col-span-2 flex items-center justify-center gap-2 w-full">
-                    <button
-                      type="button"
-                      onClick={() => handleQuantityStepButton(item, 'decrement')}
-                      className="w-7 h-7 rounded-md border border-gray-300 bg-gray-100 text-sm font-black flex items-center justify-center cursor-pointer hover:bg-gray-200 active:scale-95 transition-all select-none"
-                    >
-                      -
-                    </button>
-                    <input
-                      type="text"
-                      value={item.qty}
-                      onChange={(e) => handleManualKeyboardQuantityInput(item, e.target.value)}
-                      onBlur={() => handleManualInputBlurFallback(item)}
-                      className="w-10 h-7 border border-gray-300 rounded-md text-center text-xs font-bold"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleQuantityStepButton(item, 'increment')}
-                      disabled={currentRemainingLiveStock === 0}
-                      className="w-7 h-7 rounded-md border border-gray-300 bg-gray-100 text-sm font-black flex items-center justify-center cursor-pointer hover:bg-gray-200 active:scale-95 transition-all disabled:opacity-30"
-                    >
-                      +
-                    </button>
-                  </div>
+                    {/* SECTOR 2: IN-LINE VARIANT SELECTOR */}
+                    <div className="col-span-6 md:col-span-2 w-full">
+                      <div className="relative border border-gray-300 rounded-lg bg-white">
+                        <select
+                          value={item.variantName}
+                          onChange={(e) => handleVariantDropdownChange(item, e.target.value)}
+                          className="w-full py-1.5 pl-3 pr-8 text-xs font-bold text-gray-700 cursor-pointer outline-none bg-white rounded-lg appearance-none"
+                        >
+                          {dropdownVariantsList.map((v) => (
+                            <option key={v.name} value={v.name}>Size: {v.name}</option>
+                          ))}
+                        </select>
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] text-gray-400 pointer-events-none">▼</span>
+                      </div>
+                    </div>
 
-                  {/* SECTOR 5: REMOVE */}
-                  <div className="col-span-6 md:col-span-2 flex justify-end w-full">
-                    <button
-                      type="button"
-                      onClick={() => removeFromContext(item.product, item.variantName, currentContext)}
-                      className="text-[10px] uppercase font-bold px-3 py-1.5 rounded-lg border border-red-200 text-red-500 bg-red-50/50 hover:bg-red-50 transition-colors cursor-pointer w-full md:w-auto text-center"
-                    >
-                      Remove
-                    </button>
+                    {/* SECTOR 3: COSTS */}
+                    <div className="col-span-6 md:col-span-2 text-center w-full bg-gray-50 md:bg-transparent py-2 md:py-0 rounded-lg">
+                      <span className="text-green-700 font-black text-sm md:text-base">₹{sellingPriceValue}</span>
+                    </div>
+
+                    {/* SECTOR 4: STEPPERS */}
+                    <div className="col-span-6 md:col-span-2 flex items-center justify-center gap-2 w-full">
+                      <button
+                        type="button"
+                        onClick={() => handleQuantityStepButton(item, 'decrement')}
+                        className="w-7 h-7 rounded-md border border-gray-300 bg-gray-100 text-sm font-black flex items-center justify-center cursor-pointer hover:bg-gray-200 active:scale-95 transition-all select-none"
+                      >
+                        -
+                      </button>
+                      <input
+                        type="text"
+                        value={item.qty}
+                        onChange={(e) => handleManualKeyboardQuantityInput(item, e.target.value)}
+                        onBlur={() => handleManualInputBlurFallback(item)}
+                        className="w-10 h-7 border border-gray-300 rounded-md text-center text-xs font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleQuantityStepButton(item, 'increment')}
+                        disabled={currentRemainingLiveStock === 0}
+                        className="w-7 h-7 rounded-md border border-gray-300 bg-gray-100 text-sm font-black flex items-center justify-center cursor-pointer hover:bg-gray-200 active:scale-95 transition-all disabled:opacity-30"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    {/* SECTOR 5: REMOVE */}
+                    <div className="col-span-6 md:col-span-2 flex justify-end w-full">
+                      <button
+                        type="button"
+                        onClick={() => removeFromContext(item.product, item.variantName, currentContext)}
+                        className="text-[10px] uppercase font-bold px-3 py-1.5 rounded-lg border border-red-200 text-red-500 bg-red-50/50 hover:bg-red-50 transition-colors cursor-pointer w-full md:w-auto text-center"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* LOWER INTERACTION CONTROLS BAR */}
-          <div className="flex flex-col items-center gap-4 mt-8 pt-6 border-t border-gray-200 animate-pop">
-            <div className="flex flex-wrap justify-center gap-3">
-              <button type="button" onClick={() => navigate('/browse')} className="text-gray-700 bg-white border border-gray-300 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold hover:bg-gray-50 transition-colors cursor-pointer">+ Add More Products</button>
-              <button type="button" onClick={handleClearCartWorkspace} className="text-white bg-red-600 hover:bg-red-700 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold transition-colors cursor-pointer">
+          {/* LOWER INTERACTION CONTROLS BAR (Desktop view summary) */}
+          <div className="hidden md:flex justify-between items-center mt-8 pt-6 border-t border-gray-200 animate-pop">
+            <div className="flex gap-2">
+              <button type="button" onClick={() => navigate('/browse')} className="text-gray-700 bg-white border border-gray-300 text-[10px] uppercase tracking-wider px-4 py-2.5 rounded-lg font-extrabold hover:bg-gray-50 transition-colors cursor-pointer">+ Add More Products</button>
+              <button type="button" onClick={handleClearCartWorkspace} className="text-gray-500 bg-white border border-gray-200 text-[10px] uppercase tracking-wider px-4 py-2.5 rounded-lg font-extrabold hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer">
                 Clear Cart Workspace
               </button>
             </div>
-            <button type="button" onClick={handleSecureCheckoutHandler} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs uppercase tracking-widest px-10 py-3 rounded-lg font-bold shadow-sm cursor-pointer transition-colors active:scale-98">
-              Proceed to Pay
-            </button>
+            <div className="flex items-center gap-6">
+              <div className="text-right">
+                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">Total Items ({totalQty})</span>
+                <span className="text-lg font-black text-emerald-700 mt-0.5 block">₹{totalPrice.toFixed(0)}</span>
+              </div>
+              <button type="button" onClick={handleSecureCheckoutHandler} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs uppercase tracking-widest px-8 py-2.5 rounded-lg font-bold shadow-sm cursor-pointer transition-all active:scale-98">
+                Proceed to Pay
+              </button>
+            </div>
+          </div>
+
+          {/* FLOATING/STICKY BOTTOM BAR FOR MOBILE/TABLET */}
+          <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-3 z-45 flex items-center justify-between shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
+            <div className="text-left leading-none">
+              <span className="text-[9px] text-gray-400 font-extrabold uppercase tracking-wider block">Total Amount</span>
+              <span className="text-xs font-black text-emerald-700 mt-1 block">₹{totalPrice.toFixed(0)}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button 
+                type="button" 
+                onClick={() => navigate('/browse')} 
+                className="text-gray-700 bg-white border border-gray-300 text-[9px] uppercase tracking-wider font-extrabold px-2 py-1.5 rounded-lg hover:bg-gray-50 transition-colors cursor-pointer"
+              >
+                + Add
+              </button>
+              <button 
+                type="button" 
+                onClick={handleClearCartWorkspace} 
+                className="text-red-600 bg-red-50 border border-red-150 text-[9px] uppercase tracking-wider font-extrabold px-2 py-1.5 rounded-lg hover:bg-red-100 transition-colors cursor-pointer"
+              >
+                Clear
+              </button>
+              <button 
+                type="button" 
+                onClick={handleSecureCheckoutHandler} 
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[9.5px] uppercase tracking-widest px-4 py-2 rounded-lg font-black shadow-sm cursor-pointer transition-all active:scale-95"
+              >
+                Proceed to Pay →
+              </button>
+            </div>
           </div>
         </div>
       )}

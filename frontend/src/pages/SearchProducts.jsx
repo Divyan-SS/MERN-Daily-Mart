@@ -72,7 +72,7 @@ const SearchProducts = () => {
   };
 
   return (
-    <div className="max-w-[1400px] mx-auto py-6 space-y-6 font-sans text-gray-700">
+    <div className="max-w-[1400px] mx-auto py-4 sm:py-6 space-y-4 sm:space-y-6 font-sans text-gray-700">
 
       {/* Animation */}
       <style>{`
@@ -96,27 +96,22 @@ const SearchProducts = () => {
         </p>
       </div>
 
-      {/* Tip notice for out-of-stock items */}
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-950 font-semibold flex items-start gap-2.5 shadow-3xs text-left animate-up">
-        <span className="text-sm">💡</span>
-        <div>
-          <span className="font-extrabold text-amber-900 block mb-0.5">Looking for a specific brand or item?</span>
-          <span>If your preferred product or pack size is currently out of stock, please check the dropdown selector for other available sizes/variants of that item.</span>
-        </div>
-      </div>
+
 
       {/* Loading */}
       {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 animate-up">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 animate-up">
           {[...Array(4)].map((_, n) => (
             <div
               key={n}
-              className="bg-white border border-gray-200 rounded-xl p-4 space-y-4 animate-pulse h-80 shadow-xs"
+              className="bg-white border border-gray-300 rounded-xl p-2 flex flex-col justify-between aspect-square lg:aspect-none lg:h-[350px] animate-pulse shadow-xs"
             >
-              <div className="h-40 bg-gray-100 rounded-lg w-full"></div>
-              <div className="h-4 bg-gray-100 rounded w-2/3 mx-auto"></div>
-              <div className="h-6 bg-gray-100 rounded w-1/2 mx-auto"></div>
-              <div className="h-8 bg-gray-100 rounded w-full mt-auto"></div>
+              <div className="h-[45%] bg-gray-100 rounded-lg w-full" />
+              <div className="h-[50%] flex flex-col justify-between py-1">
+                <div className="h-3 bg-gray-100 rounded w-2/3" />
+                <div className="h-5 bg-gray-100 rounded w-1/2" />
+                <div className="h-7 bg-gray-100 rounded w-full animate-none" />
+              </div>
             </div>
           ))}
         </div>
@@ -148,7 +143,7 @@ const SearchProducts = () => {
         </div>
       ) : (
         !loading && !error && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 animate-up">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 animate-up">
             {products.map((product) => (
               <div key={product._id} className={activeRoutineProduct ? 'pointer-events-none' : ''}>
                 <ProductCard 
@@ -164,29 +159,29 @@ const SearchProducts = () => {
       {/* FIXED PORTAL OVERLAY CONTAINER LAYER BINDING */}
       {activeRoutineProduct && createPortal(
         <div 
-          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999999, backdropFilter: 'blur(2px)' }}
-          className="p-4"
+          className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[9999999]"
           onClick={closeRoutineModal}
         >
           <div 
             onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '325px', transform: 'none', transition: 'none' }}
-            className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 relative text-left"
+            className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 relative text-center w-full max-w-[325px]"
           >
             <div className="pb-1">
-              <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight">Organize Into Routine Group</h3>
+              <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight text-center">Organize Into Routine Group</h3>
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Select Existing Routine</label>
+              <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">Select Existing Routine</label>
               {routinesList.length === 0 ? (
                 <p className="text-[11px] text-gray-400 italic bg-gray-50 rounded-lg p-2.5 text-center border border-dashed border-gray-200">No active routines built yet.</p>
               ) : (
                 <div className="max-h-28 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg bg-white custom-scrollbar">
                   {routinesList.map((routineName) => (
-                    <div key={routineName} className="p-2.5 flex justify-between items-center text-xs">
-                      <span className="font-semibold text-gray-800 flex items-center gap-1">📁 {routineName}</span>
-                      <button type="button" onClick={() => handleAddToExistingRoutineFromModal(routineName)} className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer">Instantly Add →</button>
+                    <div key={routineName} className="p-2.5 flex justify-between items-center text-xs gap-2">
+                      <span className="font-semibold text-gray-800 flex items-center gap-1 min-w-0 flex-1 text-left">
+                        <span className="truncate">📁 {routineName}</span>
+                      </span>
+                      <button type="button" onClick={() => handleAddToExistingRoutineFromModal(routineName)} className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer flex-shrink-0">Instantly Add →</button>
                     </div>
                   ))}
                 </div>
@@ -194,10 +189,22 @@ const SearchProducts = () => {
             </div>
 
             <form onSubmit={handleCreateNewRoutineFromModal} className="space-y-1.5 pt-2 border-t border-gray-100">
-              <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Or Create New Custom Routine</label>
-              <div className="flex gap-1.5">
-                <input type="text" required placeholder="e.g., Office Snacks, Breakfast Grid" value={newRoutineName} onChange={(e) => setNewRoutineName(e.target.value)} className="flex-grow border border-gray-300 bg-white text-xs px-2.5 py-1.5 rounded outline-none text-gray-900 font-semibold" />
-                <button type="submit" className="bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-3 rounded cursor-pointer">Create</button>
+              <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">Or Create New Custom Routine</label>
+              <div className="flex items-center gap-1.5">
+                <input 
+                  type="text" 
+                  required 
+                  placeholder="e.g., Office Snacks, Breakfast Grid" 
+                  value={newRoutineName} 
+                  onChange={(e) => setNewRoutineName(e.target.value)} 
+                  className="h-9 min-w-0 flex-grow border border-gray-300 bg-white text-xs px-3 rounded outline-none text-gray-900 font-semibold text-center" 
+                />
+                <button 
+                  type="submit" 
+                  className="h-9 bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-4 rounded cursor-pointer flex-shrink-0 flex items-center justify-center"
+                >
+                  Create
+                </button>
               </div>
             </form>
 
@@ -218,15 +225,15 @@ const SearchProducts = () => {
         if (normalItemsQty === 0) return null;
         
         return (
-          <div className="fixed bottom-6 right-6 z-40 animate-fade">
+          <div className="fixed bottom-4 right-4 z-40 animate-fade">
             <Link
               to="/cart"
-              className="flex items-center gap-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider py-3.5 px-6 rounded-full shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 group border-2 border-white/20"
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[9px] xs:text-[10.5px] uppercase tracking-wider py-1.5 px-3 rounded-full shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 group border border-white/20"
             >
-              <span className="text-sm group-hover:animate-bounce">🛒</span>
+              <span className="text-xs group-hover:animate-bounce">🛒</span>
               <span>Go to Cart ({normalItemsQty})</span>
-              <span className="bg-emerald-800 text-[10px] py-1 px-2.5 rounded-full font-black text-emerald-100">
-                ₹{normalItemsPrice.toFixed(2)}
+              <span className="bg-emerald-850 text-[8px] xs:text-[9.5px] py-0.5 px-1.5 rounded-full font-black text-emerald-100">
+                ₹{normalItemsPrice.toFixed(0)}
               </span>
             </Link>
           </div>

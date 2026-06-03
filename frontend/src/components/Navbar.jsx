@@ -34,13 +34,21 @@ const Navbar = () => {
   const [isConfirmingCreate, setIsConfirmingCreate] = useState(false);
   const [confirmDeleteName, setConfirmDeleteName] = useState(null);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const [showMobileProfileDropdown, setShowMobileProfileDropdown] = useState(false);
 
   // LOCAL DROPDOWN SEARCH ENGINE CONTROLLER STATE
   const [categorySearchTerm, setCategorySearchTerm] = useState('');
   const [dynamicCategoriesList, setDynamicCategoriesList] = useState([]);
   const [allProducts, setAllProducts] = useState([]);
+  const [mapSearchTerm, setMapSearchTerm] = useState('');
+  const [executeSearch, setExecuteSearch] = useState(null);
+  const [mapSuggestions, setMapSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [executeSuggestionClick, setExecuteSuggestionClick] = useState(null);
+  const mapSearchRef = useRef(null);
 
   const profileRef = useRef(null);
+  const mobileProfileRef = useRef(null);
   const routineRef = useRef(null);
   const categoryRef = useRef(null);
   const searchRef = useRef(null);
@@ -59,27 +67,77 @@ const Navbar = () => {
   const [calculatedDistance, setCalculatedDistance] = useState(null);
   const [geocodedAddress, setGeocodedAddress] = useState('');
   const [selectedArea, setSelectedArea] = useState('');
+  const [selectedPostcode, setSelectedPostcode] = useState(() => {
+    try {
+      const loc = localStorage.getItem('deliveryLocation');
+      return loc ? JSON.parse(loc).postcode || '' : '';
+    } catch (e) {
+      return '';
+    }
+  });
+  const [selectedStreetAndArea, setSelectedStreetAndArea] = useState(() => {
+    try {
+      const loc = localStorage.getItem('deliveryLocation');
+      return loc ? JSON.parse(loc).streetAndArea || '' : '';
+    } catch (e) {
+      return '';
+    }
+  });
 
   const martCoords = [11.1085, 77.3411]; // DailyMart Central Hub in Tiruppur
+
+  // Live location suggestions with debounce
+  useEffect(() => {
+    if (!mapSearchTerm || mapSearchTerm.trim().length <= 2) {
+      setMapSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const query = `${mapSearchTerm.trim()}, Tiruppur, Tamil Nadu, India`;
+        const { data } = await axios.get(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=12`);
+        if (data) {
+          setMapSuggestions(data);
+          setShowSuggestions(true);
+        }
+      } catch (err) {
+        console.error('Suggestions Load Error:', err);
+      }
+    }, 450); // 450ms debounce to avoid Nominatim rate-limits
+
+    return () => clearTimeout(timer);
+  }, [mapSearchTerm]);
+
+  // Click outside listener for suggestions dropdown
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (mapSearchRef.current && !mapSearchRef.current.contains(event.target)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (showMapModal) {
       const initTimer = setTimeout(async () => {
         if (!mapContainerRef.current) return;
 
-        // Southwest: 10.30, 76.90
-        // Northeast: 11.50, 77.95
-        const tiruppurBounds = window.L.latLngBounds(
-          window.L.latLng(10.30, 76.90),
-          window.L.latLng(11.50, 77.95)
+        // 20 km bounding box around martCoords [11.1085, 77.3411]
+        const storeBounds20km = window.L.latLngBounds(
+          window.L.latLng(10.9284, 77.1575),
+          window.L.latLng(11.2886, 77.5247)
         );
 
         const map = window.L.map(mapContainerRef.current, {
           center: martCoords,
           zoom: 12,
-          minZoom: 10,
+          minZoom: 11,
           maxZoom: 18,
-          maxBounds: tiruppurBounds,
+          maxBounds: storeBounds20km,
           maxBoundsViscosity: 1.0
         });
 
@@ -117,22 +175,65 @@ const Navbar = () => {
 
         const handleLocationSelection = async (lat, lng, markerToUpdate) => {
           const latLng = window.L.latLng(lat, lng);
-          if (!tiruppurBounds.contains(latLng)) {
-            alert("Delivery location must be within Tiruppur District bounds!");
+          const dist = (window.L.latLng(martCoords).distanceTo(latLng) / 1000);
+          
+          if (dist > 20) {
+            alert("⚠️ Delivery Boundary Restriction: The selected location is more than 20 km away from the store. DailyMart only delivers within a 20 km radius.");
+            if (markerToUpdate && mapInstanceRef.current) {
+              mapInstanceRef.current.removeLayer(markerToUpdate);
+            }
+            userMarkerRef.current = null;
+            setSelectedCoords(null);
+            setCalculatedDistance(null);
+            setGeocodedAddress('');
+            setSelectedArea('');
+            setSelectedPostcode('');
+            setSelectedStreetAndArea('');
             return;
           }
 
-          const dist = (window.L.latLng(martCoords).distanceTo(latLng) / 1000).toFixed(2);
           setSelectedCoords([lat, lng]);
-          setCalculatedDistance(dist);
+          setCalculatedDistance(dist.toFixed(2));
 
           try {
             const res = await axios.get(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
             if (res.data) {
               const addr = res.data.address || {};
+              const county = addr.county || addr.state_district || addr.district || addr.city || addr.town || '';
+              const displayName = res.data.display_name || '';
+              
+              const isTiruppur = county.toLowerCase().includes('tiruppur') || displayName.toLowerCase().includes('tiruppur');
+              
+              if (!isTiruppur) {
+                alert("⚠️ Delivery Boundary Restriction: The selected location lies in a neighboring district. DailyMart only delivers within Tiruppur District bounds.");
+                if (markerToUpdate && mapInstanceRef.current) {
+                  mapInstanceRef.current.removeLayer(markerToUpdate);
+                }
+                userMarkerRef.current = null;
+                setSelectedCoords(null);
+                setCalculatedDistance(null);
+                setGeocodedAddress('');
+                setSelectedArea('');
+                setSelectedPostcode('');
+                setSelectedStreetAndArea('');
+                return;
+              }
+
               const area = addr.suburb || addr.neighbourhood || addr.village || addr.city_district || addr.town || addr.hamlet || addr.road || '';
               const finalArea = area || (res.data.display_name ? res.data.display_name.split(',')[0].trim() : '');
               setSelectedArea(finalArea);
+
+              const postcode = addr.postcode || '';
+              const road = addr.road || '';
+              const suburb = addr.suburb || addr.neighbourhood || addr.village || addr.city_district || addr.town || addr.hamlet || '';
+              let streetAndArea = '';
+              if (road && suburb) {
+                streetAndArea = `${road}, ${suburb}`;
+              } else {
+                streetAndArea = road || suburb || finalArea || '';
+              }
+              setSelectedPostcode(postcode);
+              setSelectedStreetAndArea(streetAndArea);
               
               const displayAddr = finalArea ? `${finalArea}, Tiruppur` : 'Tiruppur';
               setGeocodedAddress(displayAddr);
@@ -142,10 +243,14 @@ const Navbar = () => {
             } else {
               setGeocodedAddress(`${lat.toFixed(4)}, ${lng.toFixed(4)}`);
               setSelectedArea('');
+              setSelectedPostcode('');
+              setSelectedStreetAndArea('');
             }
           } catch {
             setGeocodedAddress(`${lat.toFixed(4)}, ${lng.toFixed(4)}`);
             setSelectedArea('');
+            setSelectedPostcode('');
+            setSelectedStreetAndArea('');
           }
         };
 
@@ -156,6 +261,8 @@ const Navbar = () => {
           setCalculatedDistance(deliveryLocation.distance);
           setGeocodedAddress(deliveryLocation.address || '');
           setSelectedArea(deliveryLocation.area || '');
+          setSelectedPostcode(deliveryLocation.postcode || '');
+          setSelectedStreetAndArea(deliveryLocation.streetAndArea || '');
 
           const marker = window.L.marker(prevCoords, { icon: userIcon, draggable: true }).addTo(map);
           marker.bindPopup(`<b>Your Delivery Point</b><br>${deliveryLocation.address || ''}`).openPopup();
@@ -171,9 +278,10 @@ const Navbar = () => {
 
         map.on('click', (e) => {
           const { lat, lng } = e.latlng;
+          const dist = (window.L.latLng(martCoords).distanceTo(e.latlng) / 1000);
           
-          if (!tiruppurBounds.contains(e.latlng)) {
-            alert("Please select a location inside Tiruppur District TN!");
+          if (dist > 20) {
+            alert("⚠️ Delivery Boundary Restriction: Please select a location within 20 km of the store.");
             return;
           }
 
@@ -192,6 +300,78 @@ const Navbar = () => {
           }
         });
 
+        const handleSearch = async (searchTerm) => {
+          if (!searchTerm || !searchTerm.trim()) return;
+          const query = `${searchTerm.trim()}, Tiruppur, Tamil Nadu, India`;
+          try {
+            const { data } = await axios.get(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+            if (data && data.length > 0) {
+              const firstResult = data[0];
+              const lat = parseFloat(firstResult.lat);
+              const lng = parseFloat(firstResult.lon);
+              
+              const latLng = window.L.latLng(lat, lng);
+              const dist = (window.L.latLng(martCoords).distanceTo(latLng) / 1000);
+              if (dist > 20) {
+                alert("⚠️ Search Bound Alert: The location found is more than 20 km away from the store. DailyMart only delivers within a 20 km radius.");
+                return;
+              }
+
+              if (mapInstanceRef.current) {
+                mapInstanceRef.current.setView([lat, lng], 14);
+                
+                if (userMarkerRef.current) {
+                  userMarkerRef.current.setLatLng([lat, lng]);
+                  handleLocationSelection(lat, lng, userMarkerRef.current);
+                } else {
+                  const marker = window.L.marker([lat, lng], { icon: userIcon, draggable: true }).addTo(mapInstanceRef.current);
+                  userMarkerRef.current = marker;
+                  handleLocationSelection(lat, lng, marker);
+                  
+                  marker.on('dragend', (event) => {
+                    const newPos = event.target.getLatLng();
+                    handleLocationSelection(newPos.lat, newPos.lng, marker);
+                  });
+                }
+              }
+            } else {
+              alert("🔍 Location not found. Please try searching for a different landmark or area in Tiruppur.");
+            }
+          } catch (err) {
+            alert("❌ Error searching for location. Please check your internet connection.");
+          }
+        };
+
+        const handleSuggestionClick = (lat, lng, displayName) => {
+          const latLng = window.L.latLng(lat, lng);
+          const dist = (window.L.latLng(martCoords).distanceTo(latLng) / 1000);
+          if (dist > 20) {
+            alert("⚠️ Search Bound Alert: The selected suggestion is more than 20 km away from the store.");
+            return;
+          }
+
+          if (mapInstanceRef.current) {
+            mapInstanceRef.current.setView([lat, lng], 14);
+            
+            if (userMarkerRef.current) {
+              userMarkerRef.current.setLatLng([lat, lng]);
+              handleLocationSelection(lat, lng, userMarkerRef.current);
+            } else {
+              const marker = window.L.marker([lat, lng], { icon: userIcon, draggable: true }).addTo(mapInstanceRef.current);
+              userMarkerRef.current = marker;
+              handleLocationSelection(lat, lng, marker);
+              
+              marker.on('dragend', (event) => {
+                const newPos = event.target.getLatLng();
+                handleLocationSelection(newPos.lat, newPos.lng, marker);
+              });
+            }
+          }
+        };
+
+        setExecuteSearch(() => handleSearch);
+        setExecuteSuggestionClick(() => handleSuggestionClick);
+
       }, 150);
 
       return () => {
@@ -201,9 +381,19 @@ const Navbar = () => {
           mapInstanceRef.current = null;
         }
         userMarkerRef.current = null;
+        setExecuteSearch(null);
+        setExecuteSuggestionClick(null);
       };
     }
   }, [showMapModal, deliveryLocation]);
+
+  useEffect(() => {
+    const handleLogout = () => {
+      setDeliveryLocation(null);
+    };
+    window.addEventListener('userLogout', handleLogout);
+    return () => window.removeEventListener('userLogout', handleLogout);
+  }, []);
 
   const handleConfirmLocation = () => {
     if (!selectedCoords) {
@@ -215,11 +405,17 @@ const Navbar = () => {
       lng: selectedCoords[1],
       address: geocodedAddress || `${selectedCoords[0].toFixed(4)}, ${selectedCoords[1].toFixed(4)}`,
       area: selectedArea || '',
-      distance: calculatedDistance
+      distance: calculatedDistance,
+      postcode: selectedPostcode || '',
+      streetAndArea: selectedStreetAndArea || ''
     };
     localStorage.setItem('deliveryLocation', JSON.stringify(locObj));
     setDeliveryLocation(locObj);
     setShowMapModal(false);
+
+    // Dispatch custom event to notify other components instantly
+    const event = new CustomEvent('deliveryLocationChanged', { detail: locObj });
+    window.dispatchEvent(event);
   };
 
   // Essential store departments with customized, precise contextual emojis
@@ -272,6 +468,9 @@ const Navbar = () => {
     const handleClickOutside = (event) => {
       if (profileRef.current && !profileRef.current.contains(event.target)) {
         setShowProfileDropdown(false);
+      }
+      if (mobileProfileRef.current && !mobileProfileRef.current.contains(event.target)) {
+        setShowMobileProfileDropdown(false);
       }
       if (routineRef.current && !routineRef.current.contains(event.target)) {
         setShowRoutineDropdown(false);
@@ -451,7 +650,7 @@ const Navbar = () => {
   );
 
   return (
-    <header className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm font-sans text-gray-700">
+    <header id="sticky-header" className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm font-sans text-gray-700">
       <style>{`
         @keyframes trolleyJerkEffect {
           0% { transform: scale(1) rotate(0deg); }
@@ -471,21 +670,81 @@ const Navbar = () => {
         .hover-pin-bounce:hover .pin-emoji { animation: pinBobbing 0.6s ease-in-out infinite; }
         .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
         .custom-scrollbar::-webkit-scrollbar-thumb { bg-color: #cbd5e1; border-radius: 4px; }
+        .scrollbar-none::-webkit-scrollbar { display: none; }
+        .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
       `}</style>
 
-      <div className="max-w-[1400px] mx-auto px-4 py-3.5 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center justify-between w-full md:w-auto gap-4">
-          <Link to="/" onClick={() => setActiveRoutine(null)} className="text-2xl font-semibold text-emerald-600 tracking-tight flex items-center">
-            Daily<span className="text-red-500">Mart</span>
-          </Link>
-          {activeRoutine && (
-            <span className="bg-amber-400 text-gray-900 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider animate-pulse">
-              Workspace: {activeRoutine}
-            </span>
-          )}
+      <div className="max-w-[1400px] mx-auto px-4 py-3.5 flex flex-col lg:flex-row items-center justify-between gap-4">
+        <div className="flex items-center justify-between w-full lg:w-auto gap-4">
+          <div className="flex items-center gap-2">
+            <Link to="/" onClick={() => setActiveRoutine(null)} className="text-2xl font-semibold text-emerald-600 tracking-tight flex items-center">
+              Daily<span className="text-red-500">Mart</span>
+            </Link>
+            {activeRoutine && (
+              <span className="bg-amber-400 text-gray-900 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider animate-pulse">
+                Workspace: {activeRoutine}
+              </span>
+            )}
+          </div>
+
+          {/* Mobile Profile Trigger (rendered opposite the logo on mobile/tablet) */}
+          <div className="lg:hidden flex items-center gap-3 relative animate-fade" ref={mobileProfileRef}>
+            {userInfo ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileProfileDropdown(!showMobileProfileDropdown)}
+                  className="text-gray-900 outline-none focus:outline-none flex items-center pt-1 cursor-pointer"
+                >
+                  <div className="w-8 h-8 rounded-full bg-gray-100 border border-gray-300 flex items-center justify-center font-bold text-sm uppercase text-gray-700 hover:border-emerald-500 hover:text-emerald-600 transition-all">
+                    {userInfo.name.charAt(0)}
+                  </div>
+                </button>
+                {showMobileProfileDropdown && (
+                  <div 
+                    className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999] text-left" 
+                    onClick={() => setShowMobileProfileDropdown(false)}
+                  >
+                    <div 
+                      onClick={(e) => e.stopPropagation()}
+                      className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-3 relative w-full max-w-[280px] text-xs font-bold divide-y divide-gray-100 flex flex-col animate-fadeIn"
+                    >
+                      <div className="flex justify-between items-center pb-2 border-b border-gray-150">
+                        <h3 className="text-xs font-black text-gray-900 uppercase tracking-wider">👤 My Profile</h3>
+                        <button 
+                          type="button" 
+                          onClick={() => setShowMobileProfileDropdown(false)} 
+                          className="text-gray-400 hover:text-gray-700 font-black text-xs uppercase cursor-pointer"
+                        >
+                          Close ×
+                        </button>
+                      </div>
+
+                      <div className="py-2 text-gray-600 font-bold truncate">Hello, <span className="text-gray-900 font-black">{userInfo.name}</span></div>
+                      <div className="py-2 flex flex-col space-y-0.5">
+                        {userInfo.isAdmin && (
+                          <Link to="/admin" onClick={() => setShowMobileProfileDropdown(false)} className="block px-3 py-2 text-amber-800 hover:bg-amber-50 rounded-lg transition-colors font-black tracking-wide uppercase text-[10px]">👑 Admin Dashboard</Link>
+                        )}
+                        <Link to="/profile" onClick={() => setShowMobileProfileDropdown(false)} className="block px-3 py-2 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors">👤 My Profile Settings</Link>
+                      </div>
+                      <div className="pt-2">
+                        <button type="button" onClick={() => { setShowMobileProfileDropdown(false); logout(); navigate('/login'); }} className="w-full text-left px-3 py-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors font-bold uppercase tracking-wider text-[10px] cursor-pointer">
+                          🚪 Log Out
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <Link to="/login" className="text-gray-700 hover:text-emerald-600 transition-all pt-1">
+                <div className="w-8 h-8 rounded-full bg-gray-50 border border-gray-200 flex items-center justify-center font-black text-sm">👤</div>
+              </Link>
+            )}
+          </div>
         </div>
 
-        <div className="relative w-full md:max-w-2xl flex-grow mx-2" ref={searchRef}>
+        <div className="relative w-full lg:max-w-2xl flex-grow mx-2" ref={searchRef}>
           <form onSubmit={handleSearchSubmit} className="group relative flex items-center border border-gray-300 rounded-lg overflow-hidden bg-gray-50 focus-within:ring-1 focus-within:ring-emerald-500 focus-within:border-emerald-500 transition-all">
             <input
               type="text"
@@ -688,7 +947,7 @@ const Navbar = () => {
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-6 w-full md:w-auto text-sm">
+        <div className="flex items-center justify-center lg:justify-end gap-3 sm:gap-6 w-full lg:w-auto text-sm flex-wrap">
           <div className="relative" ref={routineRef}>
             <button
               type="button"
@@ -699,96 +958,119 @@ const Navbar = () => {
                 setConfirmDeleteName(null);
                 setIsConfirmingCreate(false);
               }}
-              className="px-4 py-2 bg-emerald-50 border border-emerald-400 text-emerald-700 shadow-[0_0_12px_rgba(16,185,129,0.2)] hover:bg-emerald-100/70 rounded-lg flex items-center gap-1 font-bold text-xs tracking-wide uppercase transition-all outline-none"
+              className="px-2.5 py-1.5 sm:px-4 sm:py-2 bg-emerald-50 border border-emerald-400 text-emerald-700 shadow-[0_0_12px_rgba(16,185,129,0.2)] hover:bg-emerald-100/70 rounded-lg flex items-center gap-1 font-bold text-[10px] sm:text-xs tracking-wide uppercase transition-all outline-none"
             >
               Routines 🔻
             </button>
 
             {showRoutineDropdown && (
-              <div className="absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-4 flex flex-col space-y-3.5 animate-dropdown-fade">
-                {!isConfirmingCreate ? (
-                  <form onSubmit={handleNavTriggerCreateStage} className="pb-3 border-b border-gray-100 flex flex-col space-y-1.5">
-                    <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Create Fresh Empty Routine</label>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g., Office Snacks, Diet Plan"
-                        value={navNewRoutineName}
-                        onChange={(e) => setNavNewRoutineName(e.target.value)}
-                        className="flex-grow p-2 border border-gray-200 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
-                      />
-                      <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] uppercase tracking-wide px-3 rounded-lg shadow-2xs cursor-pointer">Create</button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="pb-3 border-b border-gray-100 bg-emerald-50/60 border border-emerald-200 p-2 rounded-lg flex items-center justify-between gap-1 text-[11px]">
-                    <span className="font-bold text-emerald-800 truncate">Build folder "{navNewRoutineName}"?</span>
-                    <div className="flex gap-1 flex-shrink-0">
-                      <button type="button" onClick={handleNavConfirmCreate} className="bg-emerald-600 text-white font-black text-[9px] uppercase px-2 py-1 rounded-md hover:bg-emerald-700 shadow-3xs cursor-pointer">Confirm</button>
-                      <button type="button" onClick={() => setIsConfirmingCreate(false)} className="bg-white border border-gray-300 text-gray-600 font-bold text-[9px] uppercase px-2 py-1 rounded-md hover:bg-gray-100">Cancel</button>
-                    </div>
+              <div 
+                className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999] lg:absolute lg:inset-auto lg:right-0 lg:left-auto lg:-translate-x-0 lg:mt-2 lg:w-80 lg:bg-white lg:border lg:border-gray-200 lg:rounded-xl lg:shadow-xl lg:p-4 lg:flex lg:flex-col lg:space-y-3.5 lg:animate-dropdown-fade lg:block"
+                onClick={() => setShowRoutineDropdown(false)}
+              >
+                <div 
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 relative w-full max-w-[340px] lg:max-w-none lg:w-auto lg:p-0 lg:border-none lg:shadow-none lg:rounded-none lg:bg-transparent flex flex-col text-left"
+                >
+                  <div className="flex justify-between items-center pb-2 border-b border-gray-150 lg:hidden">
+                    <h3 className="text-xs font-black text-gray-900 uppercase tracking-wider flex items-center gap-1">
+                      <span>📁 Routines Folders</span>
+                    </h3>
+                    <button 
+                      type="button" 
+                      onClick={() => setShowRoutineDropdown(false)} 
+                      className="text-gray-400 hover:text-gray-700 font-black text-xs uppercase"
+                    >
+                      Close ×
+                    </button>
                   </div>
-                )}
 
-                <div className="flex flex-col space-y-1.5">
-                  <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Search & Manage Folders</label>
-                  <input
-                    type="text"
-                    placeholder="Search custom routine folders..."
-                    value={routineSearch}
-                    onChange={(e) => setRoutineSearch(e.target.value)}
-                    className="w-full p-2 border border-gray-200 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
-                  />
+                  {!isConfirmingCreate ? (
+                    <form onSubmit={handleNavTriggerCreateStage} className="pb-3 border-b border-gray-100 flex flex-col space-y-1.5">
+                      <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Create Fresh Empty Routine</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g., Office Snacks, Diet Plan"
+                          value={navNewRoutineName}
+                          onChange={(e) => setNavNewRoutineName(e.target.value)}
+                          className="h-9 min-w-0 flex-grow px-3 border border-gray-200 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
+                        />
+                        <button type="submit" className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] uppercase tracking-wide px-4 rounded-lg shadow-2xs cursor-pointer flex-shrink-0 flex items-center justify-center">Create</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="pb-3 border-b border-gray-100 bg-emerald-50/60 border border-emerald-200 p-2 rounded-lg flex items-center justify-between gap-1 text-[11px]">
+                      <span className="font-bold text-emerald-800 truncate">Build folder "{navNewRoutineName}"?</span>
+                      <div className="flex gap-1 flex-shrink-0">
+                        <button type="button" onClick={handleNavConfirmCreate} className="bg-emerald-600 text-white font-black text-[9px] uppercase px-2 py-1 rounded-md hover:bg-emerald-700 shadow-3xs cursor-pointer">Confirm</button>
+                        <button type="button" onClick={() => setIsConfirmingCreate(false)} className="bg-white border border-gray-300 text-gray-600 font-bold text-[9px] uppercase px-2 py-1 rounded-md hover:bg-gray-100">Cancel</button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col space-y-1.5">
+                    <label className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Search & Manage Folders</label>
+                    <input
+                      type="text"
+                      placeholder="Search custom routine folders..."
+                      value={routineSearch}
+                      onChange={(e) => setRoutineSearch(e.target.value)}
+                      className="h-9 w-full px-3 border border-gray-200 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
+                    />
+                  </div>
+
+                  {!userInfo ? (
+                    <p className="text-xs font-bold text-amber-800 text-center py-2 bg-amber-50 rounded-lg border border-amber-200">Please sign in to view your folders.</p>
+                  ) : filteredRoutines.length === 0 ? (
+                    <p className="text-xs font-bold text-gray-400 text-center py-4 italic border border-dashed rounded-lg bg-gray-50/50">No routines built yet.</p>
+                  ) : (
+                    <div className="max-h-44 overflow-y-auto custom-scrollbar divide-y divide-gray-100 pr-0.5">
+                      {filteredRoutines.map((routineName) => {
+                        const itemCount = cartItems.filter(item => item.routineName === routineName).length;
+                        const isConfirming = confirmDeleteName === routineName;
+
+                        return (
+                          <div key={routineName} className="py-2.5 flex justify-between items-center text-xs gap-2 first:pt-0">
+                            {!isConfirming ? (
+                              <>
+                                <div className="truncate max-w-[130px]">
+                                  <p className="font-bold text-gray-900 truncate">📁 {routineName}</p>
+                                  <span className="text-[10px] text-gray-400 font-bold">{itemCount} items packed</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                  <button type="button" onClick={() => handleOpenRoutineCart(routineName)} className="bg-gray-900 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 rounded-md hover:bg-emerald-600 transition-colors cursor-pointer">Open</button>
+                                  <button type="button" onClick={() => { setConfirmDeleteName(routineName); setIsConfirmingCreate(false); }} className="text-[10px] text-gray-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-md transition-colors cursor-pointer" title="Delete Routine">🗑️</button>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="w-full bg-red-50/70 border border-red-200/60 rounded-lg p-2 flex items-center justify-between gap-1 text-[11px]">
+                                <span className="font-bold text-red-700">Delete folder?</span>
+                                <div className="flex gap-1">
+                                  <button type="button" onClick={() => handleNavConfirmDelete(routineName)} className="bg-red-600 text-white font-black text-[9px] uppercase px-2 py-1 rounded-md hover:bg-red-700 shadow-3xs cursor-pointer">Confirm</button>
+                                  <button type="button" onClick={() => setConfirmDeleteName(null)} className="bg-white border border-gray-300 text-gray-600 font-bold text-[9px] uppercase px-2 py-1 rounded-md hover:bg-gray-100">Cancel</button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-
-                {!userInfo ? (
-                  <p className="text-xs font-bold text-amber-800 text-center py-2 bg-amber-50 rounded-lg border border-amber-200">Please sign in to view your folders.</p>
-                ) : filteredRoutines.length === 0 ? (
-                  <p className="text-xs font-bold text-gray-400 text-center py-4 italic border border-dashed rounded-lg bg-gray-50/50">No routines built yet.</p>
-                ) : (
-                  <div className="max-h-44 overflow-y-auto custom-scrollbar divide-y divide-gray-100 pr-0.5">
-                    {filteredRoutines.map((routineName) => {
-                      const itemCount = cartItems.filter(item => item.routineName === routineName).length;
-                      const isConfirming = confirmDeleteName === routineName;
-
-                      return (
-                        <div key={routineName} className="py-2.5 flex justify-between items-center text-xs gap-2 first:pt-0">
-                          {!isConfirming ? (
-                            <>
-                              <div className="truncate max-w-[130px]">
-                                <p className="font-bold text-gray-900 truncate">📁 {routineName}</p>
-                                <span className="text-[10px] text-gray-400 font-bold">{itemCount} items packed</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-shrink-0">
-                                <button type="button" onClick={() => handleOpenRoutineCart(routineName)} className="bg-gray-900 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 rounded-md hover:bg-emerald-600 transition-colors cursor-pointer">Open</button>
-                                <button type="button" onClick={() => { setConfirmDeleteName(routineName); setIsConfirmingCreate(false); }} className="text-[10px] text-gray-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-md transition-colors cursor-pointer" title="Delete Routine">🗑️</button>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="w-full bg-red-50/70 border border-red-200/60 rounded-lg p-2 flex items-center justify-between gap-1 text-[11px]">
-                              <span className="font-bold text-red-700">Delete folder?</span>
-                              <div className="flex gap-1">
-                                <button type="button" onClick={() => handleNavConfirmDelete(routineName)} className="bg-red-600 text-white font-black text-[9px] uppercase px-2 py-1 rounded-md hover:bg-red-700 shadow-3xs cursor-pointer">Confirm</button>
-                                <button type="button" onClick={() => setConfirmDeleteName(null)} className="bg-white border border-gray-300 text-gray-600 font-bold text-[9px] uppercase px-2 py-1 rounded-md hover:bg-gray-100">Cancel</button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             )}
           </div>
 
           <div 
             onClick={() => setShowMapModal(true)}
-            className="hover-pin-bounce flex items-center gap-1 text-gray-700 hover:text-emerald-600 transition-colors cursor-pointer text-xs font-bold uppercase tracking-wide"
+            className="hover-pin-bounce flex items-center gap-1 text-gray-700 hover:text-emerald-600 transition-colors cursor-pointer text-[10px] sm:text-xs font-bold uppercase tracking-wide"
           >
-            <span className="pin-emoji inline-block text-red-500 text-base transition-transform">📍</span>
-            <span className="underline decoration-dotted underline-offset-4 text-gray-700 truncate max-w-[180px]">
+            <svg className="w-3.5 h-3.5 text-red-500 flex-shrink-0 transition-transform pin-emoji inline-block" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+            </svg>
+            <span className="underline decoration-dotted underline-offset-4 text-gray-700 truncate max-w-[80px] xs:max-w-[120px] sm:max-w-[180px]">
               {deliveryLocation 
                 ? `Delivery: Tiruppur (${deliveryLocation.distance} km)` 
                 : "Set Delivery Location"}
@@ -806,42 +1088,44 @@ const Navbar = () => {
             )}
           </Link>
 
-          {userInfo ? (
-            <div className="relative" ref={profileRef}>
-              <button type="button" onClick={() => setShowProfileDropdown(!showProfileDropdown)} className="text-gray-900 outline-none focus:outline-none flex items-center pt-1 cursor-pointer">
-                <div className="w-8 h-8 rounded-full bg-gray-100 border border-gray-300 flex items-center justify-center font-bold text-sm uppercase text-gray-700 hover:border-emerald-500 hover:text-emerald-600 hover:scale-105 transition-all">
-                  {userInfo.name.charAt(0)}
-                </div>
-              </button>
-              
-              {showProfileDropdown && (
-                <div className="absolute right-0 mt-2 w-52 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 text-xs font-bold divide-y divide-gray-100 transform origin-top-right animate-dropdown-fade">
-                  <div className="px-3 py-2 text-gray-600 font-bold truncate">Hello, <span className="text-gray-900 font-black">{userInfo.name}</span></div>
-                  <div className="py-1">
-                    {userInfo.isAdmin && (
-                      <Link to="/admin" onClick={() => setShowProfileDropdown(false)} className="block px-3 py-2 text-amber-800 hover:bg-amber-50 rounded-lg transition-colors font-black tracking-wide uppercase text-[10px]">👑 Admin Dashboard</Link>
-                    )}
-                    <Link to="/profile" onClick={() => setShowProfileDropdown(false)} className="block px-3 py-2 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors">👤 My Profile Settings</Link>
+          <div className="hidden lg:block">
+            {userInfo ? (
+              <div className="relative" ref={profileRef}>
+                <button type="button" onClick={() => setShowProfileDropdown(!showProfileDropdown)} className="text-gray-900 outline-none focus:outline-none flex items-center pt-1 cursor-pointer">
+                  <div className="w-8 h-8 rounded-full bg-gray-100 border border-gray-300 flex items-center justify-center font-bold text-sm uppercase text-gray-700 hover:border-emerald-500 hover:text-emerald-600 hover:scale-105 transition-all">
+                    {userInfo.name.charAt(0)}
                   </div>
-                  <div className="pt-1.5">
-                    <button type="button" onClick={() => { setShowProfileDropdown(false); logout(); navigate('/login'); }} className="w-full text-left px-3 py-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors font-bold uppercase tracking-wider text-[10px] cursor-pointer">
-                      🚪 Log Out
-                    </button>
+                </button>
+                
+                {showProfileDropdown && (
+                  <div className="absolute right-0 mt-2 w-52 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 text-xs font-bold divide-y divide-gray-100 transform origin-top-right animate-dropdown-fade">
+                    <div className="px-3 py-2 text-gray-600 font-bold truncate">Hello, <span className="text-gray-900 font-black">{userInfo.name}</span></div>
+                    <div className="py-1">
+                      {userInfo.isAdmin && (
+                        <Link to="/admin" onClick={() => setShowProfileDropdown(false)} className="block px-3 py-2 text-amber-800 hover:bg-amber-50 rounded-lg transition-colors font-black tracking-wide uppercase text-[10px]">👑 Admin Dashboard</Link>
+                      )}
+                      <Link to="/profile" onClick={() => setShowProfileDropdown(false)} className="block px-3 py-2 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors">👤 My Profile Settings</Link>
+                    </div>
+                    <div className="pt-1.5">
+                      <button type="button" onClick={() => { setShowProfileDropdown(false); logout(); navigate('/login'); }} className="w-full text-left px-3 py-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors font-bold uppercase tracking-wider text-[10px] cursor-pointer">
+                        🚪 Log Out
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <Link to="/login" className="text-gray-700 hover:text-emerald-600 transition-all pt-1">
-              <div className="w-8 h-8 rounded-full bg-gray-50 border border-gray-200 flex items-center justify-center font-black text-sm">👤</div>
-            </Link>
-          )}
+                )}
+              </div>
+            ) : (
+              <Link to="/login" className="text-gray-700 hover:text-emerald-600 transition-all pt-1">
+                <div className="w-8 h-8 rounded-full bg-gray-50 border border-gray-200 flex items-center justify-center font-black text-sm">👤</div>
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 
       <div className="bg-gray-50 border-t border-gray-200 relative z-30">
         <div className="max-w-[1400px] mx-auto px-4 py-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider whitespace-nowrap text-gray-600">
-          <div className="relative" ref={categoryRef}>
+          <div className="relative flex-shrink-0" ref={categoryRef}>
             <button 
               type="button"
               onClick={() => setShowCategoryDropdown(!showCategoryDropdown)}
@@ -851,87 +1135,108 @@ const Navbar = () => {
             </button>
 
             {showCategoryDropdown && (
-              <div className="absolute left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-2xl z-50 p-3 animate-dropdown-fade border-t-4 border-t-emerald-600 text-left max-h-[420px] overflow-y-auto custom-scrollbar flex flex-col space-y-3">
-                
-                {/* INLINE CATEGORY SEARCH CONTROLLER BOX */}
-                <div className="relative">
-                  <input
-                    type="text"
-                    placeholder="Search store categories..."
-                    value={categorySearchTerm}
-                    onChange={(e) => setCategorySearchTerm(e.target.value)}
-                    className="w-full p-2 pl-7 border border-gray-300 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
-                  />
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">🔍</span>
-                  {categorySearchTerm && (
+              <div 
+                className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999] lg:absolute lg:inset-auto lg:left-0 lg:-translate-x-0 lg:mt-2 lg:w-72 lg:bg-white lg:border lg:border-gray-200 lg:rounded-xl lg:shadow-2xl lg:p-3 lg:animate-dropdown-fade lg:border-t-4 lg:border-t-emerald-600 lg:max-h-[420px] lg:overflow-y-auto lg:custom-scrollbar lg:flex lg:flex-col lg:space-y-3 lg:block"
+                onClick={() => setShowCategoryDropdown(false)}
+              >
+                <div 
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-2xl border-t-4 border-t-emerald-600 border border-gray-200 p-5 shadow-2xl space-y-3.5 relative w-full max-w-[340px] max-h-[80vh] overflow-y-auto custom-scrollbar lg:max-w-none lg:w-auto lg:p-0 lg:border-none lg:shadow-none lg:rounded-none lg:bg-transparent flex flex-col text-left"
+                >
+                  <div className="flex justify-between items-center pb-2 border-b border-gray-150 lg:hidden">
+                    <h3 className="text-xs font-black text-gray-900 uppercase tracking-wider flex items-center gap-1">
+                      <span>🛍️ Store Departments</span>
+                    </h3>
                     <button 
                       type="button" 
-                      onClick={() => setCategorySearchTerm('')} 
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400 hover:text-gray-600"
+                      onClick={() => setShowCategoryDropdown(false)} 
+                      className="text-gray-400 hover:text-gray-700 font-black text-xs uppercase"
                     >
-                      ×
+                      Close ×
                     </button>
+                  </div>
+
+                  {/* INLINE CATEGORY SEARCH CONTROLLER BOX */}
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="Search store categories..."
+                      value={categorySearchTerm}
+                      onChange={(e) => setCategorySearchTerm(e.target.value)}
+                      className="w-full p-2 pl-7 border border-gray-300 text-xs rounded-lg outline-none focus:border-emerald-500 bg-gray-50 font-bold text-gray-800"
+                    />
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">🔍</span>
+                    {categorySearchTerm && (
+                      <button 
+                        type="button" 
+                        onClick={() => setCategorySearchTerm('')} 
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-gray-400 hover:text-gray-600"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+
+                  {/* EMPTY FALLBACK CONTAINER */}
+                  {filteredEssentialCategories.length === 0 && filteredDynamicCategories.length === 0 ? (
+                    <p className="text-[11px] text-gray-400 italic text-center py-4 font-semibold border border-dashed rounded-lg bg-gray-50/50">
+                      No matching categories found.
+                    </p>
+                  ) : (
+                    <>
+                      {/* FIRST SEGMENT: Core Essential Categories */}
+                      {filteredEssentialCategories.length > 0 && (
+                        <div className="space-y-0.5">
+                          <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-2 pb-1.5 border-b border-gray-100 mb-1">Store Departments</div>
+                          {filteredEssentialCategories.map((cat, i) => (
+                            <Link
+                              key={i}
+                              to={`/browse?category=${encodeURIComponent(cat.query)}`}
+                              onClick={() => { setShowCategoryDropdown(false); setCategorySearchTerm(''); }}
+                              className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
+                            >
+                              <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
+                              <span className="truncate">{cat.label}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* SECOND SEGMENT: Admin Defined Categories */}
+                      {filteredDynamicCategories.length > 0 && (
+                        <div className="space-y-0.5 pt-1">
+                          <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-2 pb-1.5 border-b border-gray-100 mb-1">Additional Departments</div>
+                          {filteredDynamicCategories.map((cat, i) => (
+                            <Link
+                              key={`dynamic-${i}`}
+                              to={`/browse?category=${encodeURIComponent(cat.query)}`}
+                              onClick={() => { setShowCategoryDropdown(false); setCategorySearchTerm(''); }}
+                              className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
+                            >
+                              <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
+                              <span className="truncate">{cat.label}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
-
-                {/* EMPTY FALLBACK CONTAINER */}
-                {filteredEssentialCategories.length === 0 && filteredDynamicCategories.length === 0 ? (
-                  <p className="text-[11px] text-gray-400 italic text-center py-4 font-semibold border border-dashed rounded-lg bg-gray-50/50">
-                    No matching categories found.
-                  </p>
-                ) : (
-                  <>
-                    {/* FIRST SEGMENT: Core Essential Categories */}
-                    {filteredEssentialCategories.length > 0 && (
-                      <div className="space-y-0.5">
-                        <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-2 pb-1.5 border-b border-gray-100 mb-1">Store Departments</div>
-                        {filteredEssentialCategories.map((cat, i) => (
-                          <Link
-                            key={i}
-                            to={`/browse?category=${encodeURIComponent(cat.query)}`}
-                            onClick={() => { setShowCategoryDropdown(false); setCategorySearchTerm(''); }}
-                            className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
-                          >
-                            <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
-                            <span className="truncate">{cat.label}</span>
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* SECOND SEGMENT: Admin Defined Categories */}
-                    {filteredDynamicCategories.length > 0 && (
-                      <div className="space-y-0.5 pt-1">
-                        <div className="text-[9px] text-gray-400 font-extrabold tracking-widest uppercase px-2 pb-1.5 border-b border-gray-100 mb-1">Additional Departments</div>
-                        {filteredDynamicCategories.map((cat, i) => (
-                          <Link
-                            key={`dynamic-${i}`}
-                            to={`/browse?category=${encodeURIComponent(cat.query)}`}
-                            onClick={() => { setShowCategoryDropdown(false); setCategorySearchTerm(''); }}
-                            className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-emerald-800 border-l-2 border-l-transparent hover:border-l-emerald-600 transition-all"
-                          >
-                            <span className="text-sm bg-white border border-gray-200 shadow-3xs w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0">{cat.icon}</span>
-                            <span className="truncate">{cat.label}</span>
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-
               </div>
             )}
           </div>
 
-          {essentialCategories.slice(0, 5).map((cat, i) => (
-            <Link
-              key={i}
-              to={`/browse?category=${encodeURIComponent(cat.query)}`}
-              className="px-3 py-1.5 rounded-lg hover:bg-gray-200/60 hover:text-gray-900 transition-all font-bold text-gray-700"
-            >
-              {cat.label}
-            </Link>
-          ))}
+          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none flex-1 min-w-0">
+            {essentialCategories.slice(0, 5).map((cat, i) => (
+              <Link
+                key={i}
+                to={`/browse?category=${encodeURIComponent(cat.query)}`}
+                className="px-3 py-1.5 rounded-lg hover:bg-gray-200/60 hover:text-gray-900 transition-all font-bold text-gray-700 flex-shrink-0"
+              >
+                {cat.label}
+              </Link>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -962,14 +1267,17 @@ const Navbar = () => {
         </div>
       </div>
 
-      {showMapModal && createPortal(
+       {showMapModal && createPortal(
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999999, backdropFilter: 'blur(2px)' }} className="p-4">
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl border border-gray-200 w-full max-w-2xl p-5 shadow-2xl space-y-4 text-left">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl border border-gray-200 w-full max-w-2xl p-5 shadow-2xl space-y-4 text-left max-h-[95vh] overflow-y-auto">
             <div className="flex justify-between items-center pb-2 border-b border-gray-150">
               <div>
-                <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight flex items-center gap-1">
-                  <span>📍 Set Delivery Location</span>
-                  <span className="text-[10px] font-normal text-gray-400 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-full">Tiruppur TN Bounded</span>
+                <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-red-500 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                  </svg>
+                  <span>Set Delivery Location</span>
+                  <span className="text-[10px] font-normal text-gray-400 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-full">Within 20 km of Store</span>
                 </h3>
                 <p className="text-[10px] text-gray-500 font-semibold mt-0.5">Click or drag the red marker to select your delivery destination.</p>
               </div>
@@ -982,11 +1290,63 @@ const Navbar = () => {
               </button>
             </div>
 
+            {/* SEARCH INPUT BAR WITH LIVE SUGGESTIONS */}
+            <div ref={mapSearchRef} className="relative" data-html2pdf-ignore="true">
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  placeholder="🔍 Search for neighborhood or area in Tiruppur..." 
+                  className="min-w-0 flex-grow border border-gray-300 p-2 text-xs rounded outline-none focus:border-emerald-500 bg-white text-gray-900"
+                  value={mapSearchTerm}
+                  onChange={(e) => setMapSearchTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (executeSearch) executeSearch(mapSearchTerm);
+                      setShowSuggestions(false);
+                    }
+                  }}
+                  onFocus={() => mapSuggestions.length > 0 && setShowSuggestions(true)}
+                />
+                <button 
+                  type="button"
+                  onClick={() => {
+                    if (executeSearch) executeSearch(mapSearchTerm);
+                    setShowSuggestions(false);
+                  }}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg cursor-pointer transition-colors flex-shrink-0"
+                >
+                  Search
+                </button>
+              </div>
+
+              {showSuggestions && mapSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-60 overflow-y-auto z-[99999999] divide-y divide-gray-100">
+                  {mapSuggestions.map((suggestion, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => {
+                        const lat = parseFloat(suggestion.lat);
+                        const lng = parseFloat(suggestion.lon);
+                        if (executeSuggestionClick) {
+                          executeSuggestionClick(lat, lng, suggestion.display_name);
+                        }
+                        setShowSuggestions(false);
+                      }}
+                      className="w-full text-left p-2.5 text-xs text-gray-800 hover:bg-emerald-50 hover:text-emerald-950 font-medium transition-colors truncate block"
+                    >
+                      {suggestion.display_name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* MAP CANVAS CONTAINER */}
             <div 
               ref={mapContainerRef} 
-              className="w-full h-[320px] rounded-xl border border-gray-300 overflow-hidden shadow-inner relative z-10"
-              style={{ minHeight: '320px' }}
+              className="w-full h-[200px] sm:h-[320px] min-h-[200px] sm:min-h-[320px] rounded-xl border border-gray-300 overflow-hidden shadow-inner relative z-10"
             />
 
             {/* LOCATION DETAILS PANEL */}

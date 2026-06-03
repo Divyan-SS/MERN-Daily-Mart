@@ -74,6 +74,9 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     setUserInfo(null);
     localStorage.removeItem('userInfo');
+    localStorage.removeItem('cartItems');
+    localStorage.removeItem('shippingAddress');
+    localStorage.removeItem('deliveryLocation');
     // Security Compliance: Dispatches a synthetic event signaling the Cart Context to drop active sessions
     window.dispatchEvent(new Event('userLogout'));
   };

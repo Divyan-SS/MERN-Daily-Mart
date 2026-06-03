@@ -22,7 +22,7 @@ const Home = () => {
   const fetchFreshProducts = async () => {
     try {
       const { data } = await axios.get('/api/products');
-      setProducts(data.slice(0, 8));
+      setProducts(data);
       setLoading(false);
     } catch (err) {
       setError(
@@ -92,7 +92,7 @@ const Home = () => {
   };
 
   return (
-    <div className="max-w-[1400px] mx-auto py-6 space-y-12 font-sans text-gray-800">
+    <div className="max-w-[1400px] mx-auto py-4 sm:py-6 space-y-6 sm:space-y-10 lg:space-y-12 font-sans text-gray-800">
 
       <style>{`
         @keyframes fadeInUp {
@@ -158,61 +158,83 @@ const Home = () => {
         </div>
       </div>
 
-      {/* PRODUCTS SECTION */}
-      <div className="animate-fade-in-up">
-        <div className="flex justify-between items-end mb-6">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900 tracking-tight uppercase">
-              Featured Products
-            </h2>
-            <p className="text-xs text-gray-600 mt-1 font-semibold">
-              Check out our most popular daily essentials.
-            </p>
-          </div>
-
-          <Link
-            to="/browse"
-            className="text-xs text-emerald-600 hover:text-emerald-700 uppercase tracking-widest font-bold hidden sm:block hover:underline"
-          >
-            View All Items →
-          </Link>
-        </div>
-
+      {/* PRODUCTS SECTION BY CATEGORY */}
+      <div>
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[...Array(4)].map((_, n) => (
-              <div
-                key={n}
-                className="bg-white border border-gray-200 rounded-xl p-4 space-y-4 animate-pulse h-80 shadow-xs"
-              >
-                <div className="h-40 bg-gray-100 rounded-lg w-full"></div>
-                <div className="h-4 bg-gray-100 rounded w-2/3 mx-auto"></div>
-                <div className="h-6 bg-gray-100 rounded w-1/2 mx-auto"></div>
-                <div className="h-8 bg-gray-100 rounded w-full mt-auto"></div>
+          <div className="space-y-5 sm:space-y-8 lg:space-y-10">
+            {[...Array(2)].map((_, catIdx) => (
+              <div key={catIdx} className="space-y-2 sm:space-y-3">
+                <div className="h-6 w-48 bg-gray-100 rounded-md animate-pulse px-4 sm:px-0"></div>
+                <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-2 -mx-4 px-4 scrollbar-none sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-3 sm:pb-3">
+                  {[...Array(4)].map((_, n) => (
+                    <div
+                      key={n}
+                      className="flex-shrink-0 w-[185px] xs:w-[215px] snap-start sm:w-auto bg-white border border-gray-300 rounded-xl p-2 flex flex-col justify-between aspect-square lg:aspect-none lg:h-[350px] animate-pulse"
+                    >
+                      <div className="h-[45%] bg-gray-100 rounded-lg w-full" />
+                      <div className="h-[50%] flex flex-col justify-between py-1">
+                        <div className="h-3 bg-gray-100 rounded w-2/3" />
+                        <div className="h-5 bg-gray-100 rounded w-1/2" />
+                        <div className="h-7 bg-gray-100 rounded w-full animate-none" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
         ) : error ? (
-          <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-4 rounded-xl font-bold">
+          <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-4 rounded-xl font-bold animate-fade">
             ⚠️ {error}
           </div>
         ) : products.length === 0 ? (
-          <div className="text-center py-12 bg-white border border-dashed border-gray-300 rounded-xl max-w-xl mx-auto p-6">
+          <div className="text-center py-12 bg-white border border-dashed border-gray-300 rounded-xl max-w-xl mx-auto p-6 animate-fade">
             <p className="text-gray-600 text-sm tracking-wide font-bold">
               We couldn't find any products right now.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {products.map((product) => (
-              <div
-                key={product._id}
-                className={activeRoutineProduct ? 'pointer-events-none animate-none transform-none' : ''}
-              >
-                <ProductCard
-                  product={product}
-                  onOpenRoutineModal={handleOpenRoutineModalTrigger}
-                />
+          <div className="space-y-5 sm:space-y-8 lg:space-y-10">
+            {Object.entries(
+              products.reduce((acc, product) => {
+                const category = product.category || 'Other Essentials';
+                if (!acc[category]) acc[category] = [];
+                acc[category].push(product);
+                return acc;
+              }, {})
+            ).map(([categoryName, categoryProducts]) => (
+              <div key={categoryName} className="animate-fade-in-up space-y-2 sm:space-y-3">
+                <div className="flex justify-between items-end mb-1 px-4 sm:px-0">
+                  <div>
+                    <h2 className="text-base font-bold text-gray-900 tracking-tight uppercase">
+                      {categoryName}
+                    </h2>
+                    <p className="text-[10px] sm:text-xs text-gray-500 font-semibold mt-0.5">
+                      Fresh picks in {categoryName.toLowerCase()}
+                    </p>
+                  </div>
+
+                  <Link
+                    to={`/browse?category=${encodeURIComponent(categoryName)}`}
+                    className="text-[10px] sm:text-xs text-emerald-600 hover:text-emerald-700 uppercase tracking-widest font-bold hover:underline flex items-center gap-1"
+                  >
+                    View More <span className="text-[8px]">▶</span>
+                  </Link>
+                </div>
+
+                <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-2 -mx-4 px-4 scrollbar-none sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-3 sm:pb-3">
+                  {categoryProducts.map((product) => (
+                    <div
+                      key={product._id}
+                      className={`flex-shrink-0 w-[185px] xs:w-[215px] snap-start sm:w-auto ${activeRoutineProduct ? 'pointer-events-none animate-none transform-none' : ''}`}
+                    >
+                      <ProductCard
+                        product={product}
+                        onOpenRoutineModal={handleOpenRoutineModalTrigger}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
@@ -238,40 +260,21 @@ const Home = () => {
         createPortal(
           <div
             onClick={closeRoutineModal}
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(0,0,0,0.4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center', 
-              zIndex: 9999999,
-              padding: '16px',
-              backdropFilter: 'blur(2px)',
-            }}
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[9999999]"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              style={{
-                width: '100%',
-                maxWidth: '325px',
-                transform: 'none',
-                transition: 'none',
-              }}
-              className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 text-left animate-fade"
+              className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 text-center animate-fade w-full max-w-[325px]"
             >
               <div className="pb-1">
-                <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight">
+                <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight text-center">
                   Organize Into Routine Group
                 </h3>
               </div>
 
               {/* EXISTING ROUTINES */}
               <div className="space-y-1.5">
-                <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">
                   Select Existing Routine
                 </label>
 
@@ -284,15 +287,15 @@ const Home = () => {
                     {routinesList.map((routineName) => (
                       <div
                         key={routineName}
-                        className="p-2.5 flex justify-between items-center text-xs"
+                        className="p-2.5 flex justify-between items-center text-xs gap-2"
                       >
-                        <span className="font-semibold text-gray-800 flex items-center gap-1">
-                          📁 {routineName}
+                        <span className="font-semibold text-gray-800 flex items-center gap-1 min-w-0 flex-1 text-left">
+                          <span className="truncate">📁 {routineName}</span>
                         </span>
                         <button
                           type="button"
                           onClick={() => handleAddToExistingRoutineFromModal(routineName)}
-                          className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer"
+                          className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer flex-shrink-0"
                         >
                           Instantly Add →
                         </button>
@@ -307,22 +310,22 @@ const Home = () => {
                 onSubmit={handleCreateNewRoutineFromModal}
                 className="space-y-1.5 pt-2 border-t border-gray-100"
               >
-                <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">
                   Or Create New Custom Routine
                 </label>
 
-                <div className="flex gap-1.5">
+                <div className="flex items-center gap-1.5">
                   <input
                     type="text"
                     required
                     placeholder="e.g., Office Snacks, Breakfast Grid"
                     value={newRoutineName}
                     onChange={(e) => setNewRoutineName(e.target.value)}
-                    className="flex-grow border border-gray-300 bg-white text-xs px-2.5 py-1.5 rounded outline-none focus:border-gray-400 text-gray-900 font-semibold"
+                    className="h-9 min-w-0 flex-grow border border-gray-300 bg-white text-xs px-3 rounded outline-none focus:border-gray-400 text-gray-900 font-semibold text-center"
                   />
                   <button
                     type="submit"
-                    className="bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-3 rounded cursor-pointer"
+                    className="h-9 bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-4 rounded cursor-pointer flex-shrink-0 flex items-center justify-center"
                   >
                     Create
                   </button>
@@ -353,15 +356,15 @@ const Home = () => {
         if (normalItemsQty === 0) return null;
         
         return (
-          <div className="fixed bottom-6 right-6 z-40 animate-fade">
+          <div className="fixed bottom-4 right-4 z-40 animate-fade">
             <Link
               to="/cart"
-              className="flex items-center gap-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs uppercase tracking-wider py-3.5 px-6 rounded-full shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 group border-2 border-white/20"
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[9px] xs:text-[10.5px] uppercase tracking-wider py-1.5 px-3 rounded-full shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 group border border-white/20"
             >
-              <span className="text-sm group-hover:animate-bounce">🛒</span>
+              <span className="text-xs group-hover:animate-bounce">🛒</span>
               <span>Go to Cart ({normalItemsQty})</span>
-              <span className="bg-emerald-800 text-[10px] py-1 px-2.5 rounded-full font-black text-emerald-100">
-                ₹{normalItemsPrice.toFixed(2)}
+              <span className="bg-emerald-850 text-[8px] xs:text-[9.5px] py-0.5 px-1.5 rounded-full font-black text-emerald-100">
+                ₹{normalItemsPrice.toFixed(0)}
               </span>
             </Link>
           </div>
