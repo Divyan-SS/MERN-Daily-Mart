@@ -438,67 +438,121 @@ const AdminDashboard = () => {
             🎉 All product variants are fully stocked! No warnings to report.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 text-gray-400 uppercase tracking-wider font-semibold text-[10px]">
-                  <th className="py-2.5 pb-2">Product Item</th>
-                  <th className="py-2.5 pb-2">Variant</th>
-                  <th className="py-2.5 pb-2 text-center">Current Stock</th>
-                  <th className="py-2.5 pb-2 text-right">Quick Restock Operation</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {lowStockProducts.flatMap(product => 
-                  product.variants
-                    .filter(variant => variant.countInStock < 10)
-                    .map(variant => (
-                      <tr key={variant._id} className="hover:bg-gray-50/50 transition-colors">
-                        <td className="py-3 flex items-center gap-3">
-                          <img 
-                            src={product.image} 
-                            alt={product.name} 
-                            className="w-8 h-8 rounded-lg object-cover border border-gray-200 flex-shrink-0"
-                          />
-                          <span className="font-semibold text-gray-900">{product.name}</span>
-                        </td>
-                        <td className="py-3 text-gray-600 font-medium">
-                          {variant.name}
-                        </td>
-                        <td className="py-3 text-center">
-                          <span className="bg-rose-50 text-rose-700 font-bold px-2.5 py-0.5 rounded-full border border-rose-100 text-[10px]">
+          <>
+            <div className="overflow-x-auto hidden md:block">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 text-gray-400 uppercase tracking-wider font-semibold text-[10px]">
+                    <th className="py-2.5 pb-2">Product Item</th>
+                    <th className="py-2.5 pb-2">Variant</th>
+                    <th className="py-2.5 pb-2 text-center">Current Stock</th>
+                    <th className="py-2.5 pb-2 text-right">Quick Restock Operation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {lowStockProducts.flatMap(product => 
+                    product.variants
+                      .filter(variant => variant.countInStock < 10)
+                      .map(variant => (
+                        <tr key={variant._id} className="hover:bg-gray-50/50 transition-colors">
+                          <td className="py-3 flex items-center gap-3">
+                            <img 
+                              src={product.image} 
+                              alt={product.name} 
+                              className="w-8 h-8 rounded-lg object-cover border border-gray-200 flex-shrink-0"
+                            />
+                            <span className="font-semibold text-gray-900">{product.name}</span>
+                          </td>
+                          <td className="py-3 text-gray-600 font-medium">
+                            {variant.name}
+                          </td>
+                          <td className="py-3 text-center">
+                            <span className="bg-rose-50 text-rose-700 font-bold px-2.5 py-0.5 rounded-full border border-rose-100 text-[10px]">
+                              {variant.countInStock} Left
+                            </span>
+                          </td>
+                          <td className="py-3 text-right">
+                            <form 
+                              onSubmit={(e) => handleRestockSubmit(e, product._id, variant._id)} 
+                              className="inline-flex items-center gap-2"
+                            >
+                              <input 
+                                type="number" 
+                                min="0"
+                                value={restockInputs[variant._id] || ""}
+                                onChange={(e) => handleInputChange(variant._id, e.target.value)}
+                                placeholder="Qty" 
+                                required
+                                className="w-16 border border-gray-300 p-1 rounded text-center text-xs outline-none bg-white text-gray-900 focus:border-emerald-500 font-medium"
+                              />
+                              <button 
+                                type="submit"
+                                disabled={restockLoading === variant._id}
+                                className="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-bold py-1 px-3 rounded text-[10px] uppercase tracking-wider transition-all disabled:bg-gray-200 disabled:text-gray-400"
+                              >
+                                {restockLoading === variant._id ? "Restocking..." : "Restock"}
+                              </button>
+                            </form>
+                          </td>
+                        </tr>
+                      ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="block md:hidden space-y-4">
+              {lowStockProducts.flatMap(product => 
+                product.variants
+                  .filter(variant => variant.countInStock < 10)
+                  .map(variant => (
+                    <div key={variant._id} className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-3.5">
+                      <div className="flex items-center gap-3">
+                        <img 
+                          src={product.image} 
+                          alt={product.name} 
+                          className="w-10 h-10 rounded-lg object-cover border border-gray-200 flex-shrink-0"
+                        />
+                        <div className="text-left min-w-0 flex-grow">
+                          <h4 className="font-bold text-gray-900 text-xs truncate">{product.name}</h4>
+                          <span className="text-[10px] text-gray-500 font-semibold uppercase">{variant.name}</span>
+                        </div>
+                        <div className="flex-shrink-0">
+                          <span className="bg-rose-50 text-rose-700 font-extrabold px-2.5 py-0.5 rounded-full border border-rose-100 text-[10px]">
                             {variant.countInStock} Left
                           </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <form 
-                            onSubmit={(e) => handleRestockSubmit(e, product._id, variant._id)} 
-                            className="inline-flex items-center gap-2"
+                        </div>
+                      </div>
+                      
+                      <div className="pt-2.5 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Quick Restock:</span>
+                        <form 
+                          onSubmit={(e) => handleRestockSubmit(e, product._id, variant._id)} 
+                          className="flex items-center gap-2 w-full sm:w-auto justify-end"
+                        >
+                          <input 
+                            type="number" 
+                            min="0"
+                            value={restockInputs[variant._id] || ""}
+                            onChange={(e) => handleInputChange(variant._id, e.target.value)}
+                            placeholder="Qty" 
+                            required
+                            className="w-16 border border-gray-300 p-1.5 rounded text-center text-xs outline-none bg-white text-gray-900 focus:border-emerald-500 font-semibold"
+                          />
+                          <button 
+                            type="submit"
+                            disabled={restockLoading === variant._id}
+                            className="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-black py-1.5 px-3 rounded text-[10px] uppercase tracking-wider transition-all disabled:bg-gray-200 disabled:text-gray-400 cursor-pointer"
                           >
-                            <input 
-                              type="number" 
-                              min="0"
-                              value={restockInputs[variant._id] || ""}
-                              onChange={(e) => handleInputChange(variant._id, e.target.value)}
-                              placeholder="Qty" 
-                              required
-                              className="w-16 border border-gray-300 p-1 rounded text-center text-xs outline-none bg-white text-gray-900 focus:border-emerald-500 font-medium"
-                            />
-                            <button 
-                              type="submit"
-                              disabled={restockLoading === variant._id}
-                              className="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-bold py-1 px-3 rounded text-[10px] uppercase tracking-wider transition-all disabled:bg-gray-200 disabled:text-gray-400"
-                            >
-                              {restockLoading === variant._id ? "Restocking..." : "Restock"}
-                            </button>
-                          </form>
-                        </td>
-                      </tr>
-                    ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                            {restockLoading === variant._id ? "..." : "Restock"}
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  ))
+              )}
+            </div>
+          </>
         )}
       </div>
 

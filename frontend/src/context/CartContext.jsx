@@ -22,8 +22,10 @@ export const CartProvider = ({ children }) => {
   const [paymentMethod, setPaymentMethod] = useState('PayPal');
   const [selectedItems, setSelectedItems] = useState([]);
 
-  // AUTHENTICATION SYNCHRONIZER LOOP: Fetches backend routing targets matching precisely the logged-in token profile
+  // AUTHENTICATION SYNCHRONIZER LOOP: Polls user isolated routines periodically and syncs state
   useEffect(() => {
+    let intervalId;
+
     const fetchUserIsolatedRoutines = async () => {
       if (!userInfo || !userInfo.token) {
         setRoutinesList([]);
@@ -35,47 +37,61 @@ export const CartProvider = ({ children }) => {
         
         setRoutinesList(data.map(r => r.name));
         
-        let integratedItems = [...cartItems];
-        data.forEach(routine => {
-          if (routine && routine.items) {
-            routine.items.forEach(item => {
-              // FIXED: Added safe optional chaining logic check to completely bypass initialization crashes on blank databases
-              if (!item || !item.product) return;
-              
-              const productId = item.product._id || item.product;
-              const lookForDuplicateIndex = integratedItems.findIndex(
-                x => x.product === productId && x.variantName === item.variantName && x.routineName === routine.name
-              );
-              
-              const newItemPayload = {
-                product: productId,
-                name: item.product.name || item.name || 'Grocery Product',
-                image: item.product.image || item.image || '',
-                price: item.price,
-                variantName: item.variantName,
-                countInStock: item.product.variants?.find(v => v.name === item.variantName)?.countInStock || item.qty || 10,
-                qty: item.qty,
-                gst: item.product.gst || item.gst || 0,
-                routineName: routine.name
-              };
-              
-              if (lookForDuplicateIndex !== -1) {
-                integratedItems[lookForDuplicateIndex] = newItemPayload;
-              } else {
-                integratedItems.push(newItemPayload);
-              }
-            });
-          }
+        setCartItems((prevItems) => {
+          const normalItems = prevItems.filter(item => !item.routineName);
+          const routineItems = [];
+          data.forEach(routine => {
+            if (routine && routine.items) {
+              routine.items.forEach(item => {
+                if (!item || !item.product) return;
+                
+                const productId = item.product._id || item.product;
+                routineItems.push({
+                  product: productId,
+                  name: item.product.name || item.name || 'Grocery Product',
+                  image: item.product.image || item.image || '',
+                  price: item.price,
+                  variantName: item.variantName,
+                  countInStock: item.product.variants?.find(v => v.name === item.variantName)?.countInStock || item.qty || 10,
+                  qty: item.qty,
+                  gst: item.product.gst || item.gst || 0,
+                  routineName: routine.name
+                });
+              });
+            }
+          });
+          const integratedItems = [...normalItems, ...routineItems];
+          localStorage.setItem('cartItems', JSON.stringify(integratedItems));
+          return integratedItems;
         });
-        setCartItems(integratedItems);
-        localStorage.setItem('cartItems', JSON.stringify(integratedItems));
       } catch (err) {
         console.error('Multi-User Sync Error: Custom folder tracking compilation failed:', err.message);
       }
     };
 
-    fetchUserIsolatedRoutines();
+    if (userInfo && userInfo.token) {
+      fetchUserIsolatedRoutines();
+      intervalId = setInterval(fetchUserIsolatedRoutines, 5000);
+    } else {
+      setRoutinesList([]);
+    }
+
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
   }, [userInfo]);
+
+  // TAB SYNCHRONIZATION: Listens for cartItems changes in localstorage from other tabs
+  useEffect(() => {
+    const handleStorageChange = (e) => {
+      if (e.key === 'cartItems') {
+        const updatedItems = e.newValue ? JSON.parse(e.newValue) : [];
+        setCartItems(updatedItems);
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   // SECURITY LEAK MONITOR: Flushes active workspace frames instantly if a logout event is detected
   useEffect(() => {
@@ -230,8 +246,12 @@ export const CartProvider = ({ children }) => {
     setSelectedItems((prev) => prev.filter((key) => !key.includes(`-${contextTag}`)));
   };
 
-  const checkoutEntireRoutine = (targetRoutineName) => {
-    const routineItems = cartItems.filter((item) => item.routineName === targetRoutineName);
+  const checkoutEntireRoutine = (targetRoutineName, discardedKeys = []) => {
+    const routineItems = cartItems.filter((item) => {
+      if (item.routineName !== targetRoutineName) return false;
+      const key = `${item.product}-${item.variantName}-${targetRoutineName}`;
+      return !discardedKeys.includes(key);
+    });
     if (routineItems.length === 0) return;
 
     let newCartItems = [...cartItems];
@@ -279,6 +299,113 @@ export const CartProvider = ({ children }) => {
 
     setCartItems(newCartItems);
     localStorage.setItem('cartItems', JSON.stringify(newCartItems));
+  };
+
+  const saveProductEdit = async (routineName, oldItem, product, newVariantName, newQty, targetRoutineName, isSaveAndMove) => {
+    if (!userInfo) return;
+
+    const variant = product.variants.find((v) => v.name === newVariantName);
+    if (!variant) return;
+
+    let newCartItems = [...cartItems];
+
+    // 1. Update the item in the current routine (routineName)
+    const oldItemIndex = newCartItems.findIndex(
+      (item) => item.product === product._id && 
+                item.variantName === oldItem.variantName && 
+                item.routineName === routineName
+    );
+
+    const updatedItemPayload = {
+      product: product._id,
+      name: product.name,
+      image: product.image,
+      price: variant.price,
+      variantName: newVariantName,
+      countInStock: variant.countInStock,
+      qty: Number(newQty),
+      gst: product.gst || 0,
+      routineName: routineName
+    };
+
+    if (newVariantName !== oldItem.variantName) {
+      if (isSaveAndMove && oldItemIndex !== -1) {
+        newCartItems.splice(oldItemIndex, 1);
+      }
+      
+      const targetExistIndex = newCartItems.findIndex(
+        (item) => item.product === product._id && 
+                  item.variantName === newVariantName && 
+                  item.routineName === routineName
+      );
+      if (targetExistIndex !== -1) {
+        newCartItems[targetExistIndex].qty = Number(newQty);
+      } else {
+        newCartItems.push(updatedItemPayload);
+      }
+    } else {
+      if (oldItemIndex !== -1) {
+        newCartItems[oldItemIndex].qty = Number(newQty);
+      } else {
+        newCartItems.push(updatedItemPayload);
+      }
+    }
+
+    // 2. If isSaveAndMove is true and targetRoutineName is different, copy to destination
+    if (isSaveAndMove && targetRoutineName && targetRoutineName !== routineName) {
+      const copyItemPayload = {
+        ...updatedItemPayload,
+        routineName: targetRoutineName
+      };
+
+      const destExistIndex = newCartItems.findIndex(
+        (item) => item.product === product._id && 
+                  item.variantName === newVariantName && 
+                  item.routineName === targetRoutineName
+      );
+
+      if (destExistIndex !== -1) {
+        newCartItems[destExistIndex].qty = Number(newQty);
+      } else {
+        newCartItems.push(copyItemPayload);
+      }
+    }
+
+    try {
+      const config = { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` } };
+      
+      const sourceItemsToSync = newCartItems
+        .filter(item => item.routineName === routineName)
+        .map(item => ({
+          product: item.product,
+          variantName: item.variantName,
+          qty: item.qty,
+          price: item.price
+        }));
+      await axios.post('/api/routines', { name: routineName, items: sourceItemsToSync }, config);
+
+      if (isSaveAndMove && targetRoutineName && targetRoutineName !== routineName) {
+        const destItemsToSync = newCartItems
+          .filter(item => item.routineName === targetRoutineName)
+          .map(item => ({
+            product: item.product,
+            variantName: item.variantName,
+            qty: item.qty,
+            price: item.price
+          }));
+        await axios.post('/api/routines', { name: targetRoutineName, items: destItemsToSync }, config);
+      }
+
+      setCartItems(newCartItems);
+      localStorage.setItem('cartItems', JSON.stringify(newCartItems));
+      
+      if (targetRoutineName && !routinesList.includes(targetRoutineName)) {
+        setRoutinesList(prev => [...prev, targetRoutineName]);
+      }
+    } catch (err) {
+      alert(`Database Synchronization Error: ${err.response?.data?.message || err.message}`);
+      throw err;
+    }
   };
 
   const deleteEntireRoutineGroup = async (targetRoutineName) => {
@@ -403,6 +530,7 @@ export const CartProvider = ({ children }) => {
         addToCart,
         addToRoutine,
         checkoutEntireRoutine,
+        saveProductEdit,
         createEmptyRoutine,
         removeFromContext,
         clearVisibleWorkspaceCartOnly, 

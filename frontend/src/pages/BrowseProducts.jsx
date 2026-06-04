@@ -1,10 +1,12 @@
 // frontend/src/pages/BrowseProducts.jsx
 
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { createPortal } from 'react-dom';
-import axios from 'axios';
 import ProductCard from '../components/ProductCard';
+import CategoryCarousel from '../components/CategoryCarousel';
+import RoutineOrganizerModal from '../components/RoutineOrganizerModal';
+import useOutsideClick from '../hooks/useOutsideClick';
+import useProductCatalog from '../hooks/useProductCatalog';
 import { CartContext } from '../context/CartContext';
 import { AuthContext } from '../context/AuthContext';
 
@@ -17,7 +19,8 @@ const BrowseProducts = () => {
     setActiveRoutine, 
     addToCart,         
     addToRoutine,     
-    removeFromContext 
+    removeFromContext,
+    saveProductEdit
   } = useContext(CartContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -46,7 +49,28 @@ const BrowseProducts = () => {
   const [selectedVariant, setSelectedVariant] = useState('');
   const [sortBy, setSortBy] = useState('Relevance');
   const [showFilterModal, setShowFilterModal] = useState(false);
+  const [showSortDropdown, setShowSortDropdown] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(110);
+  const [openFilterDropdown, setOpenFilterDropdown] = useState(null);
+
+  const [showBrowseEditorVariantDropdown, setShowBrowseEditorVariantDropdown] = useState(false);
+  const [showBrowseEditorRoutineDropdown, setShowBrowseEditorRoutineDropdown] = useState(false);
+
+  const browseEditorVariantRef = useRef(null);
+  const browseEditorRoutineRef = useRef(null);
+
+  useOutsideClick(browseEditorVariantRef, () => setShowBrowseEditorVariantDropdown(false));
+  useOutsideClick(browseEditorRoutineRef, () => setShowBrowseEditorRoutineDropdown(false));
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (!event.target.closest('.filter-dropdown-container')) {
+        setOpenFilterDropdown(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     const header = document.getElementById('sticky-header');
@@ -86,32 +110,18 @@ const BrowseProducts = () => {
   }, [showFilterModal]);
 
   // CONCURRENT REFRESH ENGINE: Polls inventory master data to catch multi-user updates live
+  const { products: catalogProducts, loading: catalogLoading, error: catalogError } = useProductCatalog();
+
   useEffect(() => {
-    const fetchInventory = async () => {
-      try {
-        const { data } = await axios.get('/api/products');
-        const normalizedData = data.map(p => ({
-          ...p,
-          rawVariants: p.variants || []
-        }));
-        setProducts(normalizedData);
-        setLoading(false);
-      } catch (err) {
-        setError(err.response?.data?.message || err.message);
-        setLoading(false);
-      }
-    };
+    setProducts(catalogProducts);
+    setLoading(catalogLoading);
+    setError(catalogError);
+  }, [catalogProducts, catalogLoading, catalogError]);
 
-    fetchInventory();
-    
-    // Auto-refresh product stock array parameters every 5.5 seconds smoothly
-    const dynamicIntervalPoll = setInterval(fetchInventory, 5500);
-
+  useEffect(() => {
     if (!mounted) {
       setTimeout(() => setMounted(true), 80);
     }
-
-    return () => clearInterval(dynamicIntervalPoll);
   }, [mounted]);
 
   // Handle initialization and sync for the inline editor panel inputs
@@ -141,6 +151,8 @@ const BrowseProducts = () => {
   const uniqueProducts = [...new Set(products.map((p) => p.name))].sort();
   const uniqueBrands = [...new Set(products.map((p) => p.brand))].sort();
   const uniqueVariants = [...new Set(products.flatMap((p) => p.variants?.map((v) => v.name) || []))].sort();
+  const uniqueCategories = [...new Set(products.map((p) => p.category).filter(Boolean))].sort();
+  const categoriesList = ['All Products', ...uniqueCategories];
 
   const handleClearAllDropdownFilters = () => {
     setSelectedProduct('');
@@ -206,7 +218,7 @@ const BrowseProducts = () => {
     addToCart(targetEditorProduct, editorVariant, editorQty);
   };
 
-  const handleAdvancedUpdateRoutine = () => {
+  const handleAdvancedUpdateRoutine = async () => {
     if (!userInfo) {
       alert('Authentication required: Please log in to construct routine maps.');
       return;
@@ -217,7 +229,30 @@ const BrowseProducts = () => {
       alert('Multi-User Restriction: Staged quantity exceeds current active warehouse stock reserves.');
       return;
     }
-    addToRoutine(targetEditorProduct, editorVariant, editorQty, editorRoutineTarget);
+
+    const currentRoutine = decodeURIComponent(routineContextQuery);
+    const oldItem = cartItems.find(
+      item => item.product === targetEditorProduct._id && item.routineName === currentRoutine
+    );
+
+    if (!oldItem) return;
+
+    try {
+      await saveProductEdit(
+        currentRoutine,
+        oldItem,
+        targetEditorProduct,
+        editorVariant,
+        editorQty,
+        currentRoutine,
+        true
+      );
+      alert('success: Product successfully updated in routine.');
+      setSelectedProduct('');
+      navigate('/browse');
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleAdvancedRemoveFromRoutine = () => {
@@ -229,15 +264,40 @@ const BrowseProducts = () => {
     navigate('/browse');
   };
 
-  const handleAdvancedMoveToAnotherRoutine = () => {
+  const handleAdvancedMoveToAnotherRoutine = async () => {
     if (!userInfo) return;
     if (!targetEditorProduct || !routineContextQuery || !editorRoutineTarget) return;
     const currentRoutine = decodeURIComponent(routineContextQuery);
     if (currentRoutine === editorRoutineTarget) return;
 
-    removeFromContext(targetEditorProduct._id, editorVariant, currentRoutine);
-    addToRoutine(targetEditorProduct, editorVariant, editorQty, editorRoutineTarget);
-    navigate(`/routine/${encodeURIComponent(editorRoutineTarget)}`);
+    const oldItem = cartItems.find(
+      item => item.product === targetEditorProduct._id && item.routineName === currentRoutine
+    );
+
+    if (!oldItem) return;
+
+    const targetSpecs = targetEditorProduct.variants?.find(v => v.name === editorVariant);
+    if (targetSpecs && editorQty > targetSpecs.countInStock) {
+      alert('Multi-User Restriction: Staged quantity exceeds current active warehouse stock reserves.');
+      return;
+    }
+
+    try {
+      await saveProductEdit(
+        currentRoutine,
+        oldItem,
+        targetEditorProduct,
+        editorVariant,
+        editorQty,
+        editorRoutineTarget,
+        true
+      );
+      alert('success: Product successfully moved and copy created in target routine.');
+      setSelectedProduct('');
+      navigate(`/routine/${encodeURIComponent(editorRoutineTarget)}`);
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleOpenRoutineModalTrigger = (product, selectedVariantName) => {
@@ -298,26 +358,145 @@ const BrowseProducts = () => {
         </div>
 
         <div className="space-y-4">
-          <div>
+          {/* Product Name Filter */}
+          <div className="filter-dropdown-container relative">
             <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">🛒 Product Name</label>
-            <select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)} className="w-full border border-gray-300 rounded-lg p-2 text-xs text-gray-700 bg-white outline-none cursor-pointer focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition font-medium">
-              <option value="">All Products</option>
-              {uniqueProducts.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenFilterDropdown(openFilterDropdown === 'product' ? null : 'product')}
+                className="w-full p-2 pr-8 text-xs text-left text-gray-700 border border-gray-300 rounded-lg bg-white flex items-center justify-between cursor-pointer focus:border-emerald-500 transition-colors font-medium h-[34px] outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+              >
+                <span className="truncate">{selectedProduct || "All Products"}</span>
+                <span className="text-[9px] text-gray-400 select-none">▼</span>
+              </button>
+              
+              {openFilterDropdown === 'product' && (
+                <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProduct('');
+                      setOpenFilterDropdown(null);
+                    }}
+                    className={`w-full text-left px-3 py-1.5 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700 block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                      !selectedProduct ? 'text-emerald-600 bg-emerald-50/50 font-black' : 'text-gray-700 font-bold'
+                    }`}
+                  >
+                    All Products
+                  </button>
+                  {uniqueProducts.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProduct(name);
+                        setOpenFilterDropdown(null);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700 block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                        selectedProduct === name ? 'text-emerald-600 bg-emerald-50/50 font-black' : 'text-gray-750 font-medium'
+                      }`}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-          <div>
+
+          {/* Brand Ledger Filter */}
+          <div className="filter-dropdown-container relative">
             <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">💡 Brand Ledger</label>
-            <select value={selectedBrand} onChange={(e) => setSelectedBrand(e.target.value)} className="w-full border border-gray-300 rounded-lg p-2 text-xs bg-white outline-none cursor-pointer focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition font-bold text-gray-900">
-              <option value="" className="font-medium text-gray-700">All Brands</option>
-              {uniqueBrands.map((brand) => <option key={brand} value={brand} className="font-bold text-gray-900">{brand}</option>)}
-            </select>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenFilterDropdown(openFilterDropdown === 'brand' ? null : 'brand')}
+                className="w-full p-2 pr-8 text-xs text-left text-gray-900 border border-gray-300 rounded-lg bg-white flex items-center justify-between cursor-pointer focus:border-emerald-500 transition-colors font-bold h-[34px] outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+              >
+                <span className="truncate">{selectedBrand || "All Brands"}</span>
+                <span className="text-[9px] text-gray-400 select-none">▼</span>
+              </button>
+
+              {openFilterDropdown === 'brand' && (
+                <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBrand('');
+                      setOpenFilterDropdown(null);
+                    }}
+                    className={`w-full text-left px-3 py-1.5 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700 block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                      !selectedBrand ? 'text-emerald-600 bg-emerald-50/50 font-black' : 'text-gray-750 font-medium'
+                    }`}
+                  >
+                    All Brands
+                  </button>
+                  {uniqueBrands.map((brand) => (
+                    <button
+                      key={brand}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBrand(brand);
+                        setOpenFilterDropdown(null);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700 block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                        selectedBrand === brand ? 'text-emerald-600 bg-emerald-50/50 font-black' : 'text-gray-900 font-bold'
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-          <div>
+
+          {/* Pack Sizes / Variants Filter */}
+          <div className="filter-dropdown-container relative">
             <label className="block text-[11px] text-gray-600 font-bold uppercase tracking-wide mb-1">Pack Sizes / Variants</label>
-            <select value={selectedVariant} onChange={(e) => setSelectedVariant(e.target.value)} className="w-full border border-gray-300 rounded-lg p-2 text-xs text-gray-700 bg-white outline-none cursor-pointer focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition font-medium">
-              <option value="">All Variants</option>
-              {uniqueVariants.map((v) => <option key={v} value={v}>{v}</option>)}
-            </select>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenFilterDropdown(openFilterDropdown === 'variant' ? null : 'variant')}
+                className="w-full p-2 pr-8 text-xs text-left text-gray-700 border border-gray-300 rounded-lg bg-white flex items-center justify-between cursor-pointer focus:border-emerald-500 transition-colors font-medium h-[34px] outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+              >
+                <span className="truncate">{selectedVariant || "All Variants"}</span>
+                <span className="text-[9px] text-gray-400 select-none">▼</span>
+              </button>
+
+              {openFilterDropdown === 'variant' && (
+                <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVariant('');
+                      setOpenFilterDropdown(null);
+                    }}
+                    className={`w-full text-left px-3 py-1.5 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700 block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                      !selectedVariant ? 'text-emerald-600 bg-emerald-50/50 font-black' : 'text-gray-700 font-bold'
+                    }`}
+                  >
+                    All Variants
+                  </button>
+                  {uniqueVariants.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVariant(v);
+                        setOpenFilterDropdown(null);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700 block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                        selectedVariant === v ? 'text-emerald-600 bg-emerald-50/50 font-black' : 'text-gray-750 font-medium'
+                      }`}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -331,7 +510,7 @@ const BrowseProducts = () => {
           {renderFilterContent(false)}
         </aside>
 
-        <main className="flex-grow space-y-6 px-4 md:px-0">
+        <main className="flex-grow min-w-0 space-y-6 px-4 md:px-0">
           {routineContextQuery && targetEditorProduct && (
             <div className="bg-gray-900 text-white rounded-2xl p-6 shadow-xl space-y-4 border border-gray-800">
               <div className="border-b border-gray-800 pb-2 flex justify-between items-start gap-4">
@@ -344,24 +523,43 @@ const BrowseProducts = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs font-bold">
-                <div className="space-y-1.5">
+                <div className="space-y-1.5" ref={browseEditorVariantRef}>
                   <label className="text-gray-400 block text-[10px] uppercase tracking-wider">Selected Variant</label>
-                  <select
-                    value={editorVariant}
-                    onChange={(e) => {
-                      const selectedVal = e.target.value;
-                      const v = targetEditorProduct.variants?.find(varItem => varItem.name === selectedVal);
-                      if (v && v.countInStock === 0) {
-                        alert("no stock");
-                      }
-                      setEditorVariant(selectedVal);
-                    }}
-                    className="w-full p-2.5 rounded-lg bg-gray-800 border border-gray-700 text-white text-xs outline-none cursor-pointer focus:border-gray-500 transition-colors"
-                  >
-                    {targetEditorProduct.variants?.map(v => (
-                      <option key={v.name} value={v.name}>{v.name} — (₹{v.price})</option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowBrowseEditorVariantDropdown(!showBrowseEditorVariantDropdown)}
+                      className="w-full bg-gray-800 border border-gray-750 rounded-lg p-2.5 text-xs text-white flex items-center justify-between cursor-pointer focus:border-gray-655 transition-colors font-semibold outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                    >
+                      <span>{editorVariant}</span>
+                      <span className="text-[8px] text-gray-400 select-none">▼</span>
+                    </button>
+                    
+                    {showBrowseEditorVariantDropdown && (
+                      <div className="absolute left-0 right-0 mt-1 bg-gray-800 border border-gray-750 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                        {targetEditorProduct.variants?.map((v) => (
+                          <button
+                            key={v.name}
+                            type="button"
+                            onClick={() => {
+                              if (v.countInStock === 0) {
+                                alert("no stock");
+                              }
+                              setEditorVariant(v.name);
+                              setShowBrowseEditorVariantDropdown(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors hover:bg-gray-700 hover:text-white block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                              editorVariant === v.name
+                                ? 'text-emerald-400 bg-gray-750 font-black'
+                                : 'text-gray-300 font-semibold'
+                            }`}
+                          >
+                            {v.name} — (₹{v.price})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
@@ -373,13 +571,40 @@ const BrowseProducts = () => {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1.5" ref={browseEditorRoutineRef}>
                   <label className="text-gray-400 block text-[10px] uppercase tracking-wider">Target Routine Allocation Folder</label>
-                  <select value={editorRoutineTarget} onChange={(e) => setEditorRoutineTarget(e.target.value)} className="w-full p-2.5 rounded-lg bg-gray-800 border border-gray-700 text-white text-xs outline-none cursor-pointer focus:border-gray-500 transition-colors">
-                    {routinesList.map(name => (
-                      <option key={name} value={name}>📁 {name}</option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowBrowseEditorRoutineDropdown(!showBrowseEditorRoutineDropdown)}
+                      className="w-full bg-gray-800 border border-gray-750 rounded-lg p-2.5 text-xs text-white flex items-center justify-between cursor-pointer focus:border-gray-655 transition-colors font-semibold outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                    >
+                      <span>📁 {editorRoutineTarget}</span>
+                      <span className="text-[8px] text-gray-400 select-none">▼</span>
+                    </button>
+
+                    {showBrowseEditorRoutineDropdown && (
+                      <div className="absolute left-0 right-0 mt-1 bg-gray-800 border border-gray-750 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                        {routinesList.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => {
+                              setEditorRoutineTarget(name);
+                              setShowBrowseEditorRoutineDropdown(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors hover:bg-gray-700 hover:text-white block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                              editorRoutineTarget === name
+                                ? 'text-emerald-400 bg-gray-750 font-black'
+                                : 'text-gray-300 font-semibold'
+                            }`}
+                          >
+                            📁 {name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -403,7 +628,7 @@ const BrowseProducts = () => {
             </div>
           )}
 
-          <div style={{ top: `${headerHeight}px` }} className="sticky z-30 bg-gray-50/95 backdrop-blur-xs py-2.5 border-b border-gray-200 flex flex-row justify-between items-center mb-6 gap-2 pr-1">
+          <div style={{ top: `${headerHeight}px` }} className="sticky z-30 bg-gray-50/95 backdrop-blur-xs py-1 lg:py-2.5 border-b border-gray-200 flex flex-row justify-between items-center mb-4 lg:mb-6 gap-2 pr-1">
             <h1 className="text-xs sm:text-sm font-bold text-gray-900 uppercase tracking-wider pr-2">
               ✨ {categoryQuery && categoryQuery !== 'All Products' ? categoryQuery : 'All Products'}
             </h1>
@@ -426,27 +651,88 @@ const BrowseProducts = () => {
                 )}
               </button>
 
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="border border-gray-300 rounded-lg p-1.5 text-xs text-gray-600 bg-white outline-none cursor-pointer w-[115px] xs:w-[130px] lg:w-44 font-bold transition hover:border-gray-400 focus:border-emerald-500">
-                <option value="Relevance">Relevance Index</option>
-                <option value="Price: Low to High">Price: Low → High</option>
-                <option value="Price: High to Low">Price: High → Low</option>
-              </select>
+              {/* Custom Sort Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowSortDropdown(!showSortDropdown)}
+                  className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-700 bg-white hover:border-gray-400 flex items-center gap-1 font-bold cursor-pointer transition-colors shadow-2xs w-[115px] xs:w-[130px] lg:w-44 justify-between outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                >
+                  <span className="truncate">
+                    {sortBy === 'Relevance' 
+                      ? 'Relevance' 
+                      : sortBy === 'Price: Low to High' 
+                      ? 'Price: Low → High' 
+                      : 'Price: High → Low'}
+                  </span>
+                  <span className="text-[7px] text-gray-400 flex-shrink-0">▼</span>
+                </button>
+
+                {showSortDropdown && (
+                  <>
+                    <div className="hidden sm:block absolute right-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-xl py-1.5 z-40 text-xs font-bold border-t-4 border-t-emerald-600 animate-dropdown-fade overflow-hidden">
+                      <button type="button" onClick={() => { setSortBy('Relevance'); setShowSortDropdown(false); }} className="w-full text-left px-3 py-2 hover:bg-gray-50 transition-colors outline-none focus:outline-none focus-visible:outline-none focus:ring-0 text-gray-700">Relevance Index</button>
+                      <button type="button" onClick={() => { setSortBy('Price: Low to High'); setShowSortDropdown(false); }} className="w-full text-left px-3 py-2 hover:bg-gray-50 transition-colors outline-none focus:outline-none focus-visible:outline-none focus:ring-0 text-gray-700">Price: Low → High</button>
+                      <button type="button" onClick={() => { setSortBy('Price: High to Low'); setShowSortDropdown(false); }} className="w-full text-left px-3 py-2 hover:bg-gray-50 transition-colors outline-none focus:outline-none focus-visible:outline-none focus:ring-0 text-gray-700">Price: High → Low</button>
+                    </div>
+
+                    <div className="sm:hidden fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4" style={{ zIndex: 9999999 }} onClick={() => setShowSortDropdown(false)}>
+                      <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl border-t-4 border-t-emerald-600 border border-gray-200 p-5 shadow-2xl space-y-3.5 relative w-full max-w-[280px] flex flex-col text-left overflow-hidden">
+                        <div className="flex justify-between items-center pb-2 border-b border-gray-150">
+                          <h3 className="text-xs font-black text-gray-900 uppercase tracking-wider">Sort Products By</h3>
+                          <button type="button" onClick={() => setShowSortDropdown(false)} className="text-gray-400 hover:text-gray-700 font-black text-xs uppercase cursor-pointer">Close ×</button>
+                        </div>
+                        <div className="flex flex-col space-y-1 text-xs font-bold">
+                          <button type="button" onClick={() => { setSortBy('Relevance'); setShowSortDropdown(false); }} className={`w-full text-left px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${sortBy === 'Relevance' ? 'text-emerald-600 bg-emerald-50' : 'text-gray-700'}`}>Relevance Index</button>
+                          <button type="button" onClick={() => { setSortBy('Price: Low to High'); setShowSortDropdown(false); }} className={`w-full text-left px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${sortBy === 'Price: Low to High' ? 'text-emerald-600 bg-emerald-50' : 'text-gray-700'}`}>Price: Low → High</button>
+                          <button type="button" onClick={() => { setSortBy('Price: High to Low'); setShowSortDropdown(false); }} className={`w-full text-left px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${sortBy === 'Price: High to Low' ? 'text-emerald-600 bg-emerald-50' : 'text-gray-700'}`}>Price: High → Low</button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-4 animate-fade">
-              {[...Array(8)].map((_, i) => (
-                <div key={i} className="bg-white border border-gray-300 rounded-xl p-2 flex flex-col justify-between aspect-square lg:aspect-none lg:h-[350px] animate-pulse">
-                  <div className="h-[45%] bg-gray-100 rounded-lg w-full" />
-                  <div className="h-[50%] flex flex-col justify-between py-1">
-                    <div className="h-3 bg-gray-100 rounded w-2/3" />
-                    <div className="h-5 bg-gray-100 rounded w-1/2" />
-                    <div className="h-7 bg-gray-100 rounded w-full" />
+            showCategoryLanes ? (
+              <div className="space-y-5 sm:space-y-8 lg:space-y-10 animate-fade text-left">
+                {[...Array(2)].map((_, catIdx) => (
+                  <div key={catIdx} className="space-y-2 sm:space-y-3">
+                    <div className="h-6 w-48 bg-gray-100 rounded-md animate-pulse"></div>
+                    <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-3 scrollbar-none">
+                      {[...Array(4)].map((_, n) => (
+                        <div
+                          key={n}
+                          className="flex-shrink-0 w-[155px] xs:w-[175px] sm:w-[195px] md:w-[210px] lg:w-[220px] snap-start bg-white border border-gray-300 rounded-xl p-3 flex flex-col justify-between h-[300px] animate-pulse"
+                        >
+                          <div className="h-[45%] bg-gray-100 rounded-lg w-full" />
+                          <div className="h-[50%] flex flex-col justify-between py-1">
+                            <div className="h-3 bg-gray-100 rounded w-2/3" />
+                            <div className="h-5 bg-gray-100 rounded w-1/2" />
+                            <div className="h-7 bg-gray-100 rounded w-full" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-4 animate-fade">
+                {[...Array(8)].map((_, i) => (
+                  <div key={i} className="bg-white border border-gray-300 rounded-xl p-3 flex flex-col justify-between h-[300px] animate-pulse">
+                    <div className="h-[45%] bg-gray-100 rounded-lg w-full" />
+                    <div className="h-[50%] flex flex-col justify-between py-1">
+                      <div className="h-3 bg-gray-100 rounded w-2/3" />
+                      <div className="h-5 bg-gray-100 rounded w-1/2" />
+                      <div className="h-7 bg-gray-100 rounded w-full" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
           ) : error ? (
             <div className="bg-red-50 border border-red-300 text-red-700 text-xs p-3.5 rounded-xl font-bold animate-pulse">⚠️ {error}</div>
           ) : processedProducts.length === 0 ? (
@@ -476,19 +762,10 @@ const BrowseProducts = () => {
                     </button>
                   </div>
 
-                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-2 -mx-4 px-4 scrollbar-none sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:gap-3 sm:pb-3">
-                    {categoryProducts.map((product) => (
-                      <div
-                        key={product._id}
-                        className="flex-shrink-0 w-[185px] xs:w-[215px] snap-start sm:w-auto"
-                      >
-                        <ProductCard
-                          product={product}
-                          onOpenRoutineModal={handleOpenRoutineModalTrigger}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                  <CategoryCarousel
+                    categoryProducts={categoryProducts}
+                    onOpenRoutineModal={handleOpenRoutineModalTrigger}
+                  />
                 </div>
               ))}
             </div>
@@ -504,63 +781,18 @@ const BrowseProducts = () => {
         </main>
       </div>
 
-      {activeRoutineProduct && createPortal(
-        <div 
-          className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[9999999]" 
-          onClick={() => { setActiveRoutineProduct(null); setNewRoutineName(''); }}
-        >
-          <div 
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 relative text-center w-full max-w-[325px]"
-          >
-            <div className="pb-1">
-              <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight text-center">Organize Into Routine Group</h3>
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">Select Existing Routine</label>
-              {routinesList.length === 0 ? (
-                <p className="text-[11px] text-gray-400 italic bg-gray-50 rounded-lg p-2.5 text-center border border-dashed border-gray-200">No active routines built yet.</p>
-              ) : (
-                <div className="max-h-28 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg bg-white custom-scrollbar">
-                  {routinesList.map((routineName) => (
-                    <div key={routineName} className="p-2.5 flex justify-between items-center text-xs gap-2">
-                      <span className="font-semibold text-gray-800 flex items-center gap-1 min-w-0 flex-1 text-left">
-                        <span className="truncate">📁 {routineName}</span>
-                      </span>
-                      <button type="button" onClick={() => handleAddToExistingRoutineFromModal(routineName)} className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer flex-shrink-0" >Instantly Add →</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <form onSubmit={handleCreateNewRoutineFromModal} className="space-y-1.5 pt-2 border-t border-gray-100">
-              <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">Or Create New Custom Routine</label>
-              <div className="flex items-center gap-1.5">
-                <input 
-                  type="text" 
-                  required 
-                  placeholder="e.g., Office Snacks, Breakfast Grid" 
-                  value={newRoutineName} 
-                  onChange={(e) => setNewRoutineName(e.target.value)} 
-                  className="h-9 min-w-0 flex-grow border border-gray-300 bg-white text-xs px-3 rounded outline-none focus:border-gray-400 text-gray-900 font-semibold text-center" 
-                />
-                <button 
-                  type="submit" 
-                  className="h-9 bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-4 rounded cursor-pointer flex-shrink-0 flex items-center justify-center" 
-                >
-                  Create
-                </button>
-              </div>
-            </form>
-
-            <div className="pt-2 flex justify-center border-t border-gray-100">
-              <button type="button" onClick={() => { setActiveRoutineProduct(null); setNewRoutineName(''); }} className="text-[11px] text-gray-500 font-bold uppercase tracking-wider hover:text-gray-800 cursor-pointer" >Close Window</button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      {/* FIXED PORTAL MODAL */}
+      <RoutineOrganizerModal
+        activeRoutineProduct={activeRoutineProduct}
+        routinesList={routinesList}
+        onClose={() => { setActiveRoutineProduct(null); setNewRoutineName(''); }}
+        onAddToExisting={handleAddToExistingRoutineFromModal}
+        onCreateNew={(name) => {
+          addToRoutine(activeRoutineProduct, activeVariantName, 1, name);
+          setActiveRoutineProduct(null);
+          setNewRoutineName('');
+        }}
+      />
 
 
 

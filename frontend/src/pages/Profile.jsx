@@ -131,9 +131,9 @@ const Profile = () => {
     
     let confirmMsg = '';
     if (order.isOutForDelivery) {
-      confirmMsg = `⚠️ WARNING: This order is already Out for Delivery. If you cancel this order, NO REFUND will be provided (₹0.00 refund). The total payment of ₹${order.totalPrice.toFixed(2)} will go to the store. Are you sure you want to cancel?`;
+      confirmMsg = `⚠️ WARNING: This order is already Out for Delivery. If you cancel this order, NO REFUND will be provided (₹0.00 refund). The total payment of ₹${order.totalPrice.toFixed(0)} will go to the store. Are you sure you want to cancel?`;
     } else if (isWithinWindow) {
-      confirmMsg = `Are you sure you want to cancel this order? You are within the 1-minute grace period, so you will receive a FULL refund of ₹${order.totalPrice.toFixed(2)}.`;
+      confirmMsg = `Are you sure you want to cancel this order? You are within the 1-minute grace period, so you will receive a FULL refund of ₹${order.totalPrice.toFixed(0)}.`;
     } else {
       confirmMsg = `Are you sure you want to cancel this order? The 1-minute window has elapsed, so you will receive a refund of ₹${(order.itemsPrice + order.taxPrice).toFixed(2)} (the delivery fee of ₹${order.shippingPrice.toFixed(2)} will be retained by the store).`;
     }
@@ -314,109 +314,228 @@ const Profile = () => {
             ) : orders.length === 0 ? (
               <p className="text-xs text-gray-400 font-bold italic">No order entries found.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead>
-                    <tr className="text-gray-400 border-b uppercase tracking-wider text-[10px]">
-                      <th className="p-2">Transaction ID</th>
-                      <th className="p-2">Date</th>
-                      <th className="p-2">Total Paid</th>
-                      <th className="p-2">Status</th>
-                      <th className="p-2 text-center">Receipt & Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-semibold">
-                    {orders.map((order) => {
-                      const remainingMs = getRemainingCancelTime(order);
-                      return (
-                        <tr key={order._id} className="border-b hover:bg-gray-50/70 transition-colors">
-                          <td className="p-2 font-mono text-gray-900">{order._id.slice(-8)}</td>
-                          <td className="p-2 text-gray-600">{new Date(order.createdAt).toLocaleDateString()}</td>
-                          <td className="p-2 text-gray-900 font-bold">₹{order.totalPrice.toFixed(2)}</td>
-                           <td className="p-2">
-                            <div className="flex flex-col items-start gap-1">
-                              <span className={`px-2 py-0.5 rounded text-[9px] font-bold ${
-                                order.isCancelled
-                                  ? 'bg-red-50 text-red-650 border border-red-100'
-                                  : order.isDelivered
-                                  ? 'bg-blue-50 text-blue-600 border border-blue-100'
-                                  : order.isOutForDelivery
-                                  ? 'bg-purple-50 text-purple-650 border border-purple-100'
-                                  : order.isPaid
-                                  ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
-                                  : 'bg-amber-50 text-amber-600 border border-amber-100'
-                              }`}>
-                                {order.isCancelled 
-                                  ? 'CANCELLED' 
-                                  : order.isDelivered 
-                                  ? 'DELIVERED' 
-                                  : order.isOutForDelivery 
-                                  ? 'OUT FOR DELIVERY' 
-                                  : order.isPaid 
-                                  ? 'PAID' 
-                                  : 'PENDING'}
-                              </span>
-                              {order.isOutForDelivery && order.deliveryLocation && order.deliveryLocation.lat && order.deliveryLocation.lng && (
-                                <a 
-                                  href={`https://www.google.com/maps/search/?api=1&query=${order.deliveryLocation.lat},${order.deliveryLocation.lng}`}
-                                  target="_blank" 
-                                  rel="noopener noreferrer"
-                                  className="text-[9px] text-blue-600 hover:underline font-bold flex items-center gap-1 mt-0.5"
+              <>
+                {/* Mobile / Tablet view: Compact Cards */}
+                <div className="sm:hidden space-y-4 text-left">
+                  {orders.map((order) => {
+                    const remainingMs = getRemainingCancelTime(order);
+                    return (
+                      <div key={order._id} className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 hover:bg-white transition-all space-y-3">
+                        <div className="flex justify-between items-center border-b border-gray-150 pb-2">
+                          <div>
+                            <span className="text-[10px] text-gray-400 font-mono block">Order ID</span>
+                            <span className="font-mono text-xs font-bold text-gray-950">#{order._id.slice(-8)}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-gray-400 block text-right font-medium">Date</span>
+                            <span className="text-xs font-bold text-gray-800">{new Date(order.createdAt).toLocaleDateString()}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <span className="text-[10px] text-gray-400 block font-medium">Total Paid</span>
+                            <span className="text-sm font-black text-gray-905">₹{order.totalPrice.toFixed(0)}</span>
+                          </div>
+                          <div>
+                            <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-bold ${
+                              order.isCancelled
+                                ? 'bg-red-50 text-red-650 border border-red-100'
+                                : order.isDelivered
+                                ? 'bg-blue-50 text-blue-600 border border-blue-100'
+                                : order.isOutForDelivery
+                                ? 'bg-purple-50 text-purple-650 border border-purple-100'
+                                : order.isPaid
+                                ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
+                                : 'bg-amber-50 text-amber-600 border border-amber-100'
+                            }`}>
+                              {order.isCancelled 
+                                ? 'CANCELLED' 
+                                : order.isDelivered 
+                                ? 'DELIVERED' 
+                                : order.isOutForDelivery 
+                                ? 'OUT FOR DELIVERY' 
+                                : order.isPaid 
+                                ? 'PAID' 
+                                : 'PENDING'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {order.isOutForDelivery && order.deliveryLocation && order.deliveryLocation.lat && order.deliveryLocation.lng && (
+                          <div className="pt-1.5 border-t border-gray-150">
+                            <a 
+                              href={`https://www.google.com/maps/search/?api=1&query=${order.deliveryLocation.lat},${order.deliveryLocation.lng}`}
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="text-[10px] text-blue-600 hover:underline font-bold flex items-center justify-center gap-1 bg-blue-50/50 py-1.5 rounded-lg border border-blue-100"
+                            >
+                              <svg className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                              </svg>
+                              <span>Track Delivery Location</span>
+                            </a>
+                          </div>
+                        )}
+
+                        <div className="pt-2 border-t border-gray-150 flex justify-end gap-2">
+                          {order.isCancelled ? (
+                            <span className="text-red-500 font-bold text-[9px] uppercase animate-pulse">
+                              Cancelled ({order.refundStatus || 'No Refund'})
+                            </span>
+                          ) : remainingMs > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => cancelOrderHandler(order)}
+                              className="w-full bg-red-50 hover:bg-red-100 text-red-655 border border-red-200 font-bold text-[9px] uppercase py-2 rounded-lg transition-all active:scale-95 cursor-pointer text-center"
+                              title="Cancel order during 1-minute grace period for a FULL refund"
+                            >
+                              ❌ Cancel (00:{Math.ceil(remainingMs / 1000).toString().padStart(2, '0')})
+                            </button>
+                          ) : order.isPaid ? (
+                            <div className="flex w-full gap-2 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/ebill/${order._id}`)}
+                                className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200 font-bold text-[10px] uppercase py-2 rounded-lg transition-all active:scale-95 cursor-pointer text-center"
+                              >
+                                {order.isDelivered ? '📄 View E-Bill' : '📄 View Status'}
+                              </button>
+                              {!order.isDelivered && (
+                                <button
+                                  type="button"
+                                  onClick={() => cancelOrderHandler(order)}
+                                  className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-[10px] uppercase px-3 py-2 rounded-lg transition-all active:scale-95 cursor-pointer"
+                                  title={order.isOutForDelivery ? "Cancel order (NO REFUND)" : "Cancel order"}
                                 >
-                                  <svg className="w-3 h-3 text-blue-600 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
-                                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
-                                  </svg>
-                                  <span>View Location</span>
-                                </a>
+                                  ❌ Cancel
+                                </button>
                               )}
                             </div>
-                          </td>
-                          <td className="p-2 text-center">
-                            {order.isCancelled ? (
-                              <span className="text-red-500 font-bold text-[9px] uppercase animate-pulse">
-                                Cancelled ({order.refundStatus || 'No Refund'})
-                              </span>
-                            ) : remainingMs > 0 ? (
-                              <button
-                                onClick={() => cancelOrderHandler(order)}
-                                className="bg-red-50 hover:bg-red-100 text-red-650 border border-red-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
-                                title="Cancel order during 1-minute grace period for a FULL refund"
-                              >
-                                ❌ Cancel (00:{Math.ceil(remainingMs / 1000).toString().padStart(2, '0')})
-                              </button>
-                            ) : order.isPaid ? (
-                              <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                                <button
-                                  onClick={() => navigate(`/ebill/${order._id}`)}
-                                  className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
-                                >
-                                  {order.isDelivered ? '📄 View E-Bill' : '📄 View Status'}
-                                </button>
-                                {!order.isDelivered && (
-                                  <button
-                                    onClick={() => cancelOrderHandler(order)}
-                                    className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
-                                    title={order.isOutForDelivery ? "Cancel order (NO REFUND)" : "Cancel order"}
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/payment/${order._id}`)}
+                              className="w-full bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 font-bold text-[10px] uppercase py-2 rounded-lg transition-all active:scale-95 cursor-pointer text-center"
+                            >
+                              💳 Pay Now
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop view: Detailed Table Layout */}
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="text-gray-400 border-b uppercase tracking-wider text-[10px]">
+                        <th className="p-2">Transaction ID</th>
+                        <th className="p-2">Date</th>
+                        <th className="p-2">Total Paid</th>
+                        <th className="p-2">Status</th>
+                        <th className="p-2 text-center">Receipt & Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="font-semibold text-gray-800">
+                      {orders.map((order) => {
+                        const remainingMs = getRemainingCancelTime(order);
+                        return (
+                          <tr key={order._id} className="border-b hover:bg-gray-50/70 transition-colors">
+                            <td className="p-2 font-mono text-gray-905">{order._id.slice(-8)}</td>
+                            <td className="p-2 text-gray-600">{new Date(order.createdAt).toLocaleDateString()}</td>
+                            <td className="p-2 text-gray-900 font-bold">₹{order.totalPrice.toFixed(0)}</td>
+                            <td className="p-2">
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-bold ${
+                                  order.isCancelled
+                                    ? 'bg-red-50 text-red-655 border border-red-100'
+                                    : order.isDelivered
+                                    ? 'bg-blue-50 text-blue-600 border border-blue-100'
+                                    : order.isOutForDelivery
+                                    ? 'bg-purple-50 text-purple-655 border border-purple-100'
+                                    : order.isPaid
+                                    ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
+                                    : 'bg-amber-50 text-amber-600 border border-amber-100'
+                                }`}>
+                                  {order.isCancelled 
+                                    ? 'CANCELLED' 
+                                    : order.isDelivered 
+                                    ? 'DELIVERED' 
+                                    : order.isOutForDelivery 
+                                    ? 'OUT FOR DELIVERY' 
+                                    : order.isPaid 
+                                    ? 'PAID' 
+                                    : 'PENDING'}
+                                </span>
+                                {order.isOutForDelivery && order.deliveryLocation && order.deliveryLocation.lat && order.deliveryLocation.lng && (
+                                  <a 
+                                    href={`https://www.google.com/maps/search/?api=1&query=${order.deliveryLocation.lat},${order.deliveryLocation.lng}`}
+                                    target="_blank" 
+                                    rel="noopener noreferrer"
+                                    className="text-[9px] text-blue-600 hover:underline font-bold flex items-center gap-1 mt-0.5"
                                   >
-                                    ❌ Cancel Order
-                                  </button>
+                                    <svg className="w-3 h-3 text-blue-600 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                                    </svg>
+                                    <span>View Location</span>
+                                  </a>
                                 )}
                               </div>
-                            ) : (
-                              <button
-                                onClick={() => navigate(`/payment/${order._id}`)}
-                                className="bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
-                              >
-                                💳 Pay Now
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                            <td className="p-2 text-center">
+                              {order.isCancelled ? (
+                                <span className="text-red-500 font-bold text-[9px] uppercase animate-pulse">
+                                  Cancelled ({order.refundStatus || 'No Refund'})
+                                </span>
+                              ) : remainingMs > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => cancelOrderHandler(order)}
+                                  className="bg-red-50 hover:bg-red-100 text-red-655 border border-red-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
+                                  title="Cancel order during 1-minute grace period for a FULL refund"
+                                >
+                                  ❌ Cancel (00:{Math.ceil(remainingMs / 1000).toString().padStart(2, '0')})
+                                </button>
+                              ) : order.isPaid ? (
+                                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate(`/ebill/${order._id}`)}
+                                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
+                                  >
+                                    {order.isDelivered ? '📄 View E-Bill' : '📄 View Status'}
+                                  </button>
+                                  {!order.isDelivered && (
+                                    <button
+                                      type="button"
+                                      onClick={() => cancelOrderHandler(order)}
+                                      className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
+                                      title={order.isOutForDelivery ? "Cancel order (NO REFUND)" : "Cancel order"}
+                                    >
+                                      ❌ Cancel Order
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/payment/${order._id}`)}
+                                  className="bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 font-bold text-[9px] uppercase px-2 py-1 rounded transition-all active:scale-95 cursor-pointer"
+                                >
+                                  💳 Pay Now
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </div>

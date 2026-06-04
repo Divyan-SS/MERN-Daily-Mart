@@ -2,7 +2,31 @@
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import User from '../models/User.js';
-import nodemailer from 'nodemailer';
+import { generateLinkSignature } from '../services/cryptoService.js';
+import { adjustStockBulk } from '../services/inventoryService.js';
+import { sendOrderOutForDeliveryEmails } from '../services/emailService.js';
+
+const extractRealImageUrl = (url) => {
+  if (!url) return '';
+  let trimmed = String(url).trim();
+  
+  // Check if it is a Google Image Search URL containing "google.com/imgres"
+  if (trimmed.includes('google.com/imgres')) {
+    try {
+      const urlObj = new URL(trimmed);
+      const imgurlParam = urlObj.searchParams.get('imgurl');
+      if (imgurlParam) {
+        return decodeURIComponent(imgurlParam);
+      }
+    } catch (e) {
+      const match = trimmed.match(/[?&]imgurl=([^&]+)/);
+      if (match && match[1]) {
+        return decodeURIComponent(match[1]);
+      }
+    }
+  }
+  return trimmed;
+};
 
 // @desc    Get dashboard metrics and sales summary aggregates
 // @route   GET /api/admin/analytics
@@ -128,19 +152,109 @@ const getAnalytics = async (req, res, next) => {
 // @desc    Create a fresh product document entry
 // @route   POST /api/admin/products
 // @access  Private/Admin
+// @desc    Create a fresh product document entry
+// @route   POST /api/admin/products
+// @access  Private/Admin
 const createProduct = async (req, res, next) => {
   const { name, description, image, brand, category, rating, gst, variants } = req.body;
 
   try {
+    const nameRegex = /^[a-zA-Z][a-zA-Z0-9\s'\-&\[\]\(\)\{\}]*$/;
+    const categoryRegex = /^[a-zA-Z\s&]+$/;
+
+    // Name Validation
+    if (!name || name.trim() === '') {
+      res.status(400);
+      return next(new Error('Product Name is required.'));
+    }
+    if (!/^[a-zA-Z]/.test(name.trim())) {
+      res.status(400);
+      return next(new Error('Product Name must start with an alphabet.'));
+    }
+    if (!nameRegex.test(name.trim())) {
+      res.status(400);
+      return next(new Error("Product Name contains invalid characters. Only letters, numbers, spaces, hyphens, ampersands, apostrophes, and brackets are allowed."));
+    }
+
+    // Brand Validation
+    if (!brand || brand.trim() === '') {
+      res.status(400);
+      return next(new Error('Brand Name is required.'));
+    }
+    if (!/^[a-zA-Z]/.test(brand.trim())) {
+      res.status(400);
+      return next(new Error('Brand Name must start with an alphabet.'));
+    }
+    if (!nameRegex.test(brand.trim())) {
+      res.status(400);
+      return next(new Error("Brand Name contains invalid characters. Only letters, numbers, spaces, hyphens, ampersands, apostrophes, and brackets are allowed."));
+    }
+
+    // Category Validation
+    if (!category || category.trim() === '') {
+      res.status(400);
+      return next(new Error('Category is required.'));
+    }
+    if (!categoryRegex.test(category.trim())) {
+      res.status(400);
+      return next(new Error('Category must contain only alphabets, spaces, and ampersands.'));
+    }
+
+    // GST Validation
+    const allowedGsts = [0, 5, 12, 18, 28];
+    if (gst === undefined || isNaN(Number(gst)) || !allowedGsts.includes(Number(gst))) {
+      res.status(400);
+      return next(new Error('GST Rate must be one of [0, 5, 12, 18, 28].'));
+    }
+
+    // Rating Validation
+    const numRating = Number(rating);
+    if (isNaN(numRating) || numRating < 0.0 || numRating > 5.0) {
+      res.status(400);
+      return next(new Error('Catalog Display Rating must be a number between 0.0 and 5.0.'));
+    }
+
+    // Variants Validation
+    if (!variants || !Array.isArray(variants) || variants.length === 0) {
+      res.status(400);
+      return next(new Error('Please add at least one pack size.'));
+    }
+
+    // Validate each variant
+    for (const v of variants) {
+      if (!v.name || String(v.name).trim() === '') {
+        res.status(400);
+        return next(new Error('Pack Size is required for all variants.'));
+      }
+      const sPrice = Number(v.price);
+      if (isNaN(sPrice) || sPrice <= 0) {
+        res.status(400);
+        return next(new Error('Selling Price must be a number greater than 0.'));
+      }
+      if (v.originalPrice !== undefined && v.originalPrice !== null && String(v.originalPrice).trim() !== '') {
+        const oPrice = Number(v.originalPrice);
+        if (isNaN(oPrice) || oPrice < sPrice) {
+          res.status(400);
+          return next(new Error('Original Price must be greater than or equal to Selling Price.'));
+        }
+      }
+      const stock = Number(v.countInStock);
+      if (isNaN(stock) || !Number.isInteger(stock) || stock < 0) {
+        res.status(400);
+        return next(new Error('Stock Quantity must be a non-negative integer.'));
+      }
+    }
+
     const product = new Product({
-      name: name || 'Sample Name',
-      image: image || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=600',
-      brand: brand || 'Sample Brand',
-      category: category || 'Sample Category',
-      description: description || 'Sample Description',
-      rating: Number(rating) || 0,
-      gst: Number(gst) || 0,
-      variants: variants || [{ name: 'Default Pack', price: 0, originalPrice: 0, countInStock: 0 }],
+      name: name.trim(),
+      image: extractRealImageUrl(image) || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=600',
+      brand: brand.trim(),
+      category: category.trim(),
+      description: description || 'No description provided.',
+      rating: numRating,
+      gst: Number(gst),
+      variants,
+      uploadSource: 'manual',
     });
 
     const createdProduct = await product.save();
@@ -157,17 +271,108 @@ const updateProduct = async (req, res, next) => {
   const { name, description, image, brand, category, rating, gst, variants } = req.body;
 
   try {
+    const nameRegex = /^[a-zA-Z][a-zA-Z0-9\s'\-&\[\]\(\)\{\}]*$/;
+    const categoryRegex = /^[a-zA-Z\s&]+$/;
+
+    // Optional fields validation if passed
+    if (name !== undefined) {
+      if (name.trim() === '') {
+        res.status(400);
+        return next(new Error('Product Name is required.'));
+      }
+      if (!/^[a-zA-Z]/.test(name.trim())) {
+        res.status(400);
+        return next(new Error('Product Name must start with an alphabet.'));
+      }
+      if (!nameRegex.test(name.trim())) {
+        res.status(400);
+        return next(new Error("Product Name contains invalid characters. Only letters, numbers, spaces, hyphens, ampersands, apostrophes, and brackets are allowed."));
+      }
+    }
+
+    if (brand !== undefined) {
+      if (brand.trim() === '') {
+        res.status(400);
+        return next(new Error('Brand Name is required.'));
+      }
+      if (!/^[a-zA-Z]/.test(brand.trim())) {
+        res.status(400);
+        return next(new Error('Brand Name must start with an alphabet.'));
+      }
+      if (!nameRegex.test(brand.trim())) {
+        res.status(400);
+        return next(new Error("Brand Name contains invalid characters. Only letters, numbers, spaces, hyphens, ampersands, apostrophes, and brackets are allowed."));
+      }
+    }
+
+    if (category !== undefined) {
+      if (category.trim() === '') {
+        res.status(400);
+        return next(new Error('Category is required.'));
+      }
+      if (!categoryRegex.test(category.trim())) {
+        res.status(400);
+        return next(new Error('Category must contain only alphabets, spaces, and ampersands.'));
+      }
+    }
+
+    if (gst !== undefined) {
+      const allowedGsts = [0, 5, 12, 18, 28];
+      if (isNaN(Number(gst)) || !allowedGsts.includes(Number(gst))) {
+        res.status(400);
+        return next(new Error('GST Rate must be one of [0, 5, 12, 18, 28].'));
+      }
+    }
+
+    if (rating !== undefined) {
+      const numRating = Number(rating);
+      if (isNaN(numRating) || numRating < 0.0 || numRating > 5.0) {
+        res.status(400);
+        return next(new Error('Catalog Display Rating must be a number between 0.0 and 5.0.'));
+      }
+    }
+
+    if (variants !== undefined) {
+      if (!Array.isArray(variants) || variants.length === 0) {
+        res.status(400);
+        return next(new Error('Please add at least one pack size.'));
+      }
+      for (const v of variants) {
+        if (!v.name || String(v.name).trim() === '') {
+          res.status(400);
+          return next(new Error('Pack Size is required for all variants.'));
+        }
+        const sPrice = Number(v.price);
+        if (isNaN(sPrice) || sPrice <= 0) {
+          res.status(400);
+          return next(new Error('Selling Price must be a number greater than 0.'));
+        }
+        if (v.originalPrice !== undefined && v.originalPrice !== null && String(v.originalPrice).trim() !== '') {
+          const oPrice = Number(v.originalPrice);
+          if (isNaN(oPrice) || oPrice < sPrice) {
+            res.status(400);
+            return next(new Error('Original Price must be greater than or equal to Selling Price.'));
+          }
+        }
+        const stock = Number(v.countInStock);
+        if (isNaN(stock) || !Number.isInteger(stock) || stock < 0) {
+          res.status(400);
+          return next(new Error('Stock Quantity must be a non-negative integer.'));
+        }
+      }
+    }
+
     const product = await Product.findById(req.params.id);
 
     if (product) {
-      product.name = name || product.name;
-      product.description = description || product.description;
-      product.image = image || product.image;
-      product.brand = brand || product.brand;
-      product.category = category || product.category;
+      product.name = name !== undefined ? name.trim() : product.name;
+      product.description = description !== undefined ? description : product.description;
+      product.image = image !== undefined ? extractRealImageUrl(image) : product.image;
+      product.brand = brand !== undefined ? brand.trim() : product.brand;
+      product.category = category !== undefined ? category.trim() : product.category;
       product.rating = rating !== undefined ? Number(rating) : product.rating;
       product.gst = gst !== undefined ? Number(gst) : product.gst;
-      product.variants = variants || product.variants;
+      product.variants = variants !== undefined ? variants : product.variants;
 
       const updatedProduct = await product.save();
       res.json(updatedProduct);
@@ -283,153 +488,10 @@ const updateOrderToOutForDelivery = async (req, res, next) => {
     if (order) {
       order.isOutForDelivery = true;
       order.outForDeliveryAt = Date.now();
-      
       const updatedOrder = await order.save();
 
-      // Send out for delivery email to the customer
-      const emailUser = process.env.SMTP_EMAIL || 'your_gmail@gmail.com';
-      const emailPass = process.env.SMTP_PASSWORD || 'your_gmail_app_password';
-
-      const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-          user: emailUser,
-          pass: emailPass,
-        },
-      });
-
-      const customerHtml = `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 16px; color: #374151; background-color: #ffffff;">
-          <div style="text-align: center; border-bottom: 2px solid #3b82f6; padding-bottom: 15px;">
-            <h2 style="color: #3b82f6; margin: 0; text-transform: uppercase; letter-spacing: 1px;">🚚 Order Out For Delivery</h2>
-            <p style="font-size: 12px; color: #6b7280; margin: 5px 0 0;">Great news! Your DailyMart order is on its way to your shipping address.</p>
-          </div>
-          <div style="margin: 20px 0; font-size: 13px; line-height: 1.6;">
-            <p>Hello <strong>${order.user?.name || 'Customer'}</strong>,</p>
-            <p>Your order <strong>#${order._id.toString().slice(-8)}</strong> has been picked up by our delivery partner and is out for delivery today!</p>
-            <p>Please make sure someone is available at your shipping address to receive the fresh groceries:</p>
-            <div style="background-color: #f9fafb; padding: 15px; border-radius: 12px; border-left: 4px solid #3b82f6; font-style: italic; border: 1px solid #f3f4f6;">
-              ${order.shippingAddress.address}, ${order.shippingAddress.city}
-            </div>
-            ${order.deliveryLocation && order.deliveryLocation.lat && order.deliveryLocation.lng ? `
-              <p style="margin: 12px 0 0; font-size: 12px;">
-                <strong>📍 View Delivery Location:</strong> 
-                <a href="https://www.google.com/maps/search/?api=1&query=${order.deliveryLocation.lat},${order.deliveryLocation.lng}" target="_blank" style="color: #3b82f6; text-decoration: underline; font-weight: bold;">
-                  Click here to view on Google Maps
-                </a>
-              </p>
-            ` : ''}
-
-            <div style="margin-top: 20px; padding: 15px; background-color: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px;">
-              <p style="margin: 0; font-weight: bold; color: #ef4444;">⏱️ Cancel Order in Transit Option</p>
-              <p style="margin: 4px 0 10px; font-size: 11px; color: #7f1d1d;">
-                If you wish to cancel this order now, please note that <strong>NO REFUND will be provided</strong> (₹0.00 refund) because the order is already in transit.
-              </p>
-              <a href="http://localhost:5001/api/orders/${order._id}/customer-cancel" style="display: inline-block; background-color: #ef4444; color: white; padding: 8px 14px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 12px;">Cancel Order (No Refund)</a>
-            </div>
-
-            <p style="margin-top: 15px;">Thank you for shopping at DailyMart!</p>
-          </div>
-          <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
-          <p style="font-size: 11px; text-align: center; color: #9ca3af; margin: 0;">DailyMart Customer Operations</p>
-        </div>
-      `;
-
-      try {
-        await transporter.sendMail({
-          from: `"DailyMart Logistics" <${emailUser}>`,
-          to: order.user?.email,
-          subject: `DailyMart - Order Out For Delivery #${order._id.toString().slice(-8)}`,
-          html: customerHtml,
-        });
-      } catch (mailErr) {
-        console.error('Out-for-delivery email failed to send:', mailErr.message);
-      }
-
-      // Send dispatch alert email to the admin/store (dailymartadmin@gmail.com) with active action options
-      const orderItemsListHtml = order.orderItems.map(item => `
-        <tr style="border-bottom: 1px solid #f3f4f6;">
-          <td style="padding: 8px 0;">
-            <span style="font-weight: bold; color: #111827;">${item.name}</span><br/>
-            <span style="font-size: 11px; color: #6b7280;">Variant: ${item.variantName}</span>
-          </td>
-          <td style="padding: 8px 0; text-align: center; color: #374151;">${item.qty}</td>
-          <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #111827;">₹${(item.qty * item.price).toFixed(2)}</td>
-        </tr>
-      `).join('');
-
-      const adminDispatchHtml = `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 16px; color: #374151; background-color: #ffffff;">
-          <div style="text-align: center; border-bottom: 2px solid #3b82f6; padding-bottom: 15px;">
-            <h2 style="color: #3b82f6; margin: 0; text-transform: uppercase; letter-spacing: 1px;">🚚 Order Dispatched & Out for Delivery</h2>
-            <p style="font-size: 12px; color: #6b7280; margin: 5px 0 0;">Order placed by <strong>${order.user?.name}</strong> (${order.user?.email}) is now in transit.</p>
-          </div>
-          
-          <div style="margin: 20px 0;">
-            <h3 style="font-size: 13px; text-transform: uppercase; color: #111827; border-bottom: 1px solid #f3f4f6; padding-bottom: 5px; margin-bottom: 10px; font-weight: bold;">Order Details</h3>
-            <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-              <thead>
-                <tr style="border-bottom: 1px solid #e5e7eb; text-align: left; color: #9ca3af; font-size: 11px; text-transform: uppercase;">
-                  <th style="padding: 8px 0;">Item Details</th>
-                  <th style="padding: 8px 0; text-align: center;">Qty</th>
-                  <th style="padding: 8px 0; text-align: right;">Total Price</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${orderItemsListHtml}
-              </tbody>
-            </table>
-          </div>
-          
-          <div style="margin: 20px 0; background-color: #f9fafb; padding: 15px; border-radius: 12px; font-size: 13px; border: 1px solid #f3f4f6;">
-            <table style="width: 100%; border-collapse: collapse;">
-              <tr>
-                <td style="padding: 4px 0; color: #6b7280;">Subtotal:</td>
-                <td style="padding: 4px 0; text-align: right; font-weight: bold; color: #374151;">₹${order.itemsPrice.toFixed(2)}</td>
-              </tr>
-              <tr>
-                <td style="padding: 4px 0; color: #6b7280;">Tax:</td>
-                <td style="padding: 4px 0; text-align: right; font-weight: bold; color: #374151;">₹${order.taxPrice.toFixed(2)}</td>
-              </tr>
-              <tr>
-                <td style="padding: 4px 0; color: #6b7280;">Shipping:</td>
-                <td style="padding: 4px 0; text-align: right; font-weight: bold; color: #374151;">₹${order.shippingPrice.toFixed(2)}</td>
-              </tr>
-              <tr style="border-top: 1px solid #e5e7eb;">
-                <td style="padding: 8px 0; font-size: 15px; font-weight: bold; color: #111827;">Grand Total:</td>
-                <td style="padding: 8px 0; text-align: right; font-size: 15px; font-weight: bold; color: #3b82f6;">₹${order.totalPrice.toFixed(2)}</td>
-              </tr>
-            </table>
-          </div>
-
-          <div style="margin: 20px 0; font-size: 12px; line-height: 1.5; background-color: #f9fafb; padding: 15px; border-radius: 12px; border: 1px solid #f3f4f6;">
-            <h3 style="font-size: 13px; text-transform: uppercase; color: #111827; border-bottom: 1px solid #e5e7eb; padding-bottom: 5px; margin: 0 0 8px; font-weight: bold;">Shipping Destination</h3>
-            <p style="margin: 0; font-weight: bold; color: #374151;">${order.shippingAddress.address}, ${order.shippingAddress.city}</p>
-            <p style="margin: 2px 0 0; color: #6b7280;">Postal Code: ${order.shippingAddress.postalCode}</p>
-            ${order.deliveryLocation && order.deliveryLocation.lat && order.deliveryLocation.lng ? `<p style="margin: 8px 0 0; font-size: 12px;"><strong>📍 Pinpoint Location:</strong> <a href="https://www.google.com/maps/search/?api=1&query=${order.deliveryLocation.lat},${order.deliveryLocation.lng}" target="_blank" style="color: #3b82f6; text-decoration: underline; font-weight: bold;">View on Google Maps</a></p>` : ''}
-          </div>
-
-          <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
-
-          <div style="text-align: center; margin: 25px 0;">
-            <p style="font-size: 14px; font-weight: bold; color: #111827; margin-bottom: 15px;">Order Action Options:</p>
-            <a href="http://localhost:5001/api/orders/${order._id}/email-action?status=delivered" style="background-color: #10b981; color: white; padding: 10px 18px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; margin: 5px; display: inline-block;">YES - DELIVERED</a>
-            <a href="http://localhost:5001/api/orders/${order._id}/email-action?status=cancelled&refund=no" style="background-color: #374151; color: white; padding: 10px 18px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; margin: 5px; display: inline-block;">❌ CANCEL (No Refund)</a>
-          </div>
-        </div>
-      `;
-
-      try {
-        await transporter.sendMail({
-          from: `"DailyMart Logistics Alert" <${emailUser}>`,
-          to: 'dailymartadmin@gmail.com',
-          replyTo: order.user?.email,
-          subject: `${order.user?.name || 'Customer'} - Order Dispatched - DailyMart #${order._id.toString().slice(-8)}`,
-          html: adminDispatchHtml,
-        });
-      } catch (mailErr) {
-        console.error('Admin dispatch email failed to send:', mailErr.message);
-      }
+      // Trigger Out for Delivery dispatches via shared emailService
+      await sendOrderOutForDeliveryEmails(order);
 
       res.json(updatedOrder);
     } else {
@@ -454,21 +516,11 @@ const updateOrder = async (req, res, next) => {
       // Manage product inventory stock levels during manual cancellation state changes
       if (isCancelled && !order.isCancelled) {
         // Cancelled: Restore inventory stock counts
-        for (const item of order.orderItems) {
-          await Product.updateOne(
-            { _id: item.product, "variants.name": item.variantName },
-            { $inc: { "variants.$.countInStock": item.qty } }
-          );
-        }
+        await adjustStockBulk(order.orderItems, 1);
         order.cancelledAt = Date.now();
       } else if (!isCancelled && order.isCancelled) {
         // Restored from cancellation: Reduce stock counts again
-        for (const item of order.orderItems) {
-          await Product.updateOne(
-            { _id: item.product, "variants.name": item.variantName },
-            { $inc: { "variants.$.countInStock": -item.qty } }
-          );
-        }
+        await adjustStockBulk(order.orderItems, -1);
         order.cancelledAt = undefined;
       }
 
@@ -501,6 +553,555 @@ const updateOrder = async (req, res, next) => {
   }
 };
 
+// @desc    Bulk Upload Products from CSV/Excel data
+// @route   POST /api/admin/products/bulk
+// @access  Private/Admin
+const bulkUploadProducts = async (req, res, next) => {
+  const { headers, rows } = req.body;
+
+  if (!headers || !rows || !Array.isArray(rows)) {
+    res.status(400);
+    return next(new Error('Invalid payload formatting. Missing headers or rows array.'));
+  }
+
+  const requiredCols = [
+    'Product Name',
+    'Brand Name',
+    'Category',
+    'Catalog Display Rating',
+    'GST Rate',
+    'Pack Size',
+    'Selling Price',
+    'Stock Quantity'
+  ];
+
+  const allowedCols = [
+    'Product Name',
+    'Brand Name',
+    'Category',
+    'Catalog Display Rating',
+    'GST Rate',
+    'Product Image URL',
+    'Product Description',
+    'Pack Size',
+    'Original Price',
+    'Selling Price',
+    'Stock Quantity'
+  ];
+
+  // 1. Column Structure Verification
+  const missingCols = requiredCols.filter(col => !headers.includes(col));
+  if (missingCols.length > 0) {
+    res.status(400);
+    return next(new Error(`Missing required columns: ${missingCols.join(', ')}`));
+  }
+
+  const unsupportedCols = headers.filter(col => !allowedCols.includes(col));
+  if (unsupportedCols.length > 0) {
+    res.status(400);
+    return next(new Error(`Unsupported columns found: ${unsupportedCols.join(', ')}`));
+  }
+
+  try {
+    const sanitizeString = (val) => {
+      if (val === undefined || val === null) return '';
+      let str = String(val).trim();
+      // CSV injection prevention: escape leading =, +, -, @
+      if (/^[=\+\-@\t\r]/.test(str)) {
+        str = "'" + str;
+      }
+      return str;
+    };
+
+    const isUrlEmpty = (url) => {
+      if (!url) return true;
+      const lowerUrl = url.toLowerCase();
+      return lowerUrl === '' || lowerUrl.includes('placeholder') || lowerUrl.includes('unsplash.com/photo-1542838132-92c53300491e');
+    };
+
+    const failedRows = [];
+    const validRows = [];
+
+    // URL validation regex
+    const urlRegex = /^https?:\/\/.+/i;
+    const nameRegex = /^[a-zA-Z][a-zA-Z0-9\s'\-&\[\]\(\)\{\}]*$/;
+    const categoryRegex = /^[a-zA-Z\s&]+$/;
+
+    // 3. Row-by-row Validation
+    rows.forEach((row, index) => {
+      const rowErrors = [];
+
+      // Validate Product Name
+      const pName = row['Product Name'];
+      if (pName === undefined || pName === null || String(pName).trim() === '') {
+        rowErrors.push({ column: 'Product Name', error: 'Product Name is required.' });
+      } else {
+        const pNameStr = String(pName).trim();
+        if (!/^[a-zA-Z]/.test(pNameStr)) {
+          rowErrors.push({ column: 'Product Name', error: 'Product Name must start with an alphabet.' });
+        } else if (!nameRegex.test(pNameStr)) {
+          rowErrors.push({ column: 'Product Name', error: 'Product Name contains invalid characters. Only letters, numbers, spaces, hyphens, ampersands, apostrophes, and brackets are allowed.' });
+        }
+      }
+
+      // Validate Brand Name
+      const brand = row['Brand Name'];
+      if (brand === undefined || brand === null || String(brand).trim() === '') {
+        rowErrors.push({ column: 'Brand Name', error: 'Brand Name is required.' });
+      } else {
+        const brandStr = String(brand).trim();
+        if (!/^[a-zA-Z]/.test(brandStr)) {
+          rowErrors.push({ column: 'Brand Name', error: 'Brand Name must start with an alphabet.' });
+        } else if (!nameRegex.test(brandStr)) {
+          rowErrors.push({ column: 'Brand Name', error: 'Brand Name contains invalid characters. Only letters, numbers, spaces, hyphens, ampersands, apostrophes, and brackets are allowed.' });
+        }
+      }
+
+      // Validate Category
+      const cat = row['Category'];
+      if (cat === undefined || cat === null || String(cat).trim() === '') {
+        rowErrors.push({ column: 'Category', error: 'Category is required.' });
+      } else {
+        const catStr = String(cat).trim();
+        if (!categoryRegex.test(catStr)) {
+          rowErrors.push({ column: 'Category', error: 'Category must contain only alphabets, spaces, and ampersands.' });
+        }
+      }
+
+      // Validate Catalog Display Rating
+      const rating = row['Catalog Display Rating'];
+      if (rating === undefined || rating === null || String(rating).trim() === '') {
+        rowErrors.push({ column: 'Catalog Display Rating', error: 'Catalog Display Rating is required.' });
+      } else {
+        const numRating = Number(rating);
+        if (isNaN(numRating) || numRating < 0.0 || numRating > 5.0) {
+          rowErrors.push({ column: 'Catalog Display Rating', error: 'Catalog Display Rating must be a number between 0.0 and 5.0.' });
+        }
+      }
+
+      // Validate GST Rate
+      const gst = row['GST Rate'];
+      if (gst === undefined || gst === null || String(gst).trim() === '') {
+        rowErrors.push({ column: 'GST Rate', error: 'GST Rate is required.' });
+      } else {
+        const numGst = Number(gst);
+        const allowedGsts = [0, 5, 12, 18, 28];
+        if (isNaN(numGst) || !allowedGsts.includes(numGst)) {
+          rowErrors.push({ column: 'GST Rate', error: 'GST Rate must be one of [0, 5, 12, 18, 28].' });
+        }
+      }
+
+      // Validate Product Image URL (Optional)
+
+      // Validate Pack Size
+      const pSize = row['Pack Size'];
+      if (pSize === undefined || pSize === null || String(pSize).trim() === '') {
+        rowErrors.push({ column: 'Pack Size', error: 'Pack Size is required.' });
+      }
+
+      // Validate Selling Price
+      const sPrice = row['Selling Price'];
+      let numSPrice;
+      if (sPrice === undefined || sPrice === null || String(sPrice).trim() === '') {
+        rowErrors.push({ column: 'Selling Price', error: 'Selling Price is required.' });
+      } else {
+        numSPrice = Number(sPrice);
+        if (isNaN(numSPrice) || numSPrice <= 0) {
+          rowErrors.push({ column: 'Selling Price', error: 'Selling Price must be a number greater than 0.' });
+        }
+      }
+
+      // Validate Original Price
+      const oPrice = row['Original Price'];
+      if (oPrice !== undefined && oPrice !== null && String(oPrice).trim() !== '') {
+        const numOPrice = Number(oPrice);
+        if (isNaN(numOPrice)) {
+          rowErrors.push({ column: 'Original Price', error: 'Original Price must be numeric if provided.' });
+        } else if (numSPrice !== undefined && numOPrice < numSPrice) {
+          rowErrors.push({ column: 'Original Price', error: 'Original Price must be greater than or equal to Selling Price.' });
+        }
+      }
+
+      // Validate Stock Quantity
+      const stock = row['Stock Quantity'];
+      if (stock === undefined || stock === null || String(stock).trim() === '') {
+        rowErrors.push({ column: 'Stock Quantity', error: 'Stock Quantity is required.' });
+      } else {
+        const numStock = Number(stock);
+        if (isNaN(numStock) || !Number.isInteger(numStock) || numStock < 0) {
+          rowErrors.push({ column: 'Stock Quantity', error: 'Stock Quantity must be a non-negative integer.' });
+        }
+      }
+
+      if (rowErrors.length > 0) {
+        failedRows.push({
+          rowIndex: index,
+          row: row,
+          errors: rowErrors
+        });
+      } else {
+        validRows.push(row);
+      }
+    });
+
+    // 4. Duplicate Check & Merge Logic
+    const names = validRows.map(r => String(r['Product Name']).trim());
+    const brands = validRows.map(r => String(r['Brand Name']).trim());
+
+    // Load matching products from DB
+    const existingProducts = await Product.find({
+      name: { $in: names },
+      brand: { $in: brands }
+    });
+
+    const productsMap = new Map();
+    existingProducts.forEach(p => {
+      const key = `${p.name.trim()}||${p.brand.trim()}`.toLowerCase();
+      productsMap.set(key, p);
+    });
+
+    const updateOps = [];
+    const insertDocsMap = new Map();
+
+    validRows.forEach((row) => {
+      const name = String(row['Product Name']).trim();
+      const brand = String(row['Brand Name']).trim();
+      const packSize = String(row['Pack Size']).trim();
+      const key = `${name}||${brand}`.toLowerCase();
+      
+      const sellingPrice = Number(row['Selling Price']) || 0;
+      const originalPrice = row['Original Price'] !== undefined && row['Original Price'] !== null && String(row['Original Price']).trim() !== ''
+        ? Number(row['Original Price'])
+        : sellingPrice;
+      const stockQuantity = Math.floor(Number(row['Stock Quantity'])) || 0;
+
+      const newVariant = {
+        name: packSize,
+        price: sellingPrice,
+        originalPrice: originalPrice,
+        countInStock: stockQuantity
+      };
+
+      // Find non-empty fields in the CSV row that can update the database/batch record
+      const rawImage = sanitizeString(row['Product Image URL']);
+      const cleanedImage = rawImage ? extractRealImageUrl(rawImage) : '';
+      const desc = sanitizeString(row['Product Description'] || '');
+      const cat = sanitizeString(row['Category']);
+      const rating = Number(row['Catalog Display Rating']);
+      const gst = Number(row['GST Rate']);
+
+      const setFields = {};
+      if (cleanedImage && !isUrlEmpty(cleanedImage)) {
+        setFields.image = cleanedImage;
+      }
+      if (desc) {
+        setFields.description = desc;
+      }
+      if (cat) {
+        setFields.category = cat;
+      }
+      if (!isNaN(rating)) {
+        setFields.rating = rating;
+      }
+      if (!isNaN(gst)) {
+        setFields.gst = gst;
+      }
+
+      if (productsMap.has(key)) {
+        const dbProduct = productsMap.get(key);
+
+        // Also update local copy in map in case subsequent rows of the same product are processed
+        if (setFields.image) dbProduct.image = setFields.image;
+        if (setFields.description) dbProduct.description = setFields.description;
+        if (setFields.category) dbProduct.category = setFields.category;
+        if (setFields.rating !== undefined) dbProduct.rating = setFields.rating;
+        if (setFields.gst !== undefined) dbProduct.gst = setFields.gst;
+
+        const existingVariant = dbProduct.variants.find(v => (v.name || '').trim().toLowerCase() === packSize.toLowerCase());
+
+        if (existingVariant) {
+          const updateQuery = {
+            $inc: { "variants.$.countInStock": stockQuantity }
+          };
+          if (Object.keys(setFields).length > 0) {
+            updateQuery.$set = setFields;
+          }
+          updateOps.push({
+            updateOne: {
+              filter: {
+                _id: dbProduct._id,
+                "variants.name": existingVariant.name
+              },
+              update: updateQuery
+            }
+          });
+          existingVariant.countInStock += stockQuantity;
+        } else {
+          const updateQuery = {
+            $push: { variants: newVariant }
+          };
+          if (Object.keys(setFields).length > 0) {
+            updateQuery.$set = setFields;
+          }
+          updateOps.push({
+            updateOne: {
+              filter: { _id: dbProduct._id },
+              update: updateQuery
+            }
+          });
+          dbProduct.variants.push(newVariant);
+        }
+      } else if (insertDocsMap.has(key)) {
+        const batchProduct = insertDocsMap.get(key);
+
+        // If current row has non-empty fields, update batchProduct fields if they are currently empty/placeholder
+        if (cleanedImage && !isUrlEmpty(cleanedImage) && (isUrlEmpty(batchProduct.image) || batchProduct.image === 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=600')) {
+          batchProduct.image = cleanedImage;
+        }
+        if (desc && !batchProduct.description) {
+          batchProduct.description = desc;
+        }
+        if (cat && !batchProduct.category) {
+          batchProduct.category = cat;
+        }
+        if (!isNaN(rating) && !batchProduct.rating) {
+          batchProduct.rating = rating;
+        }
+        if (!isNaN(gst) && !batchProduct.gst) {
+          batchProduct.gst = gst;
+        }
+
+        const existingVariant = batchProduct.variants.find(v => (v.name || '').trim().toLowerCase() === packSize.toLowerCase());
+        if (existingVariant) {
+          existingVariant.countInStock += stockQuantity;
+        } else {
+          batchProduct.variants.push(newVariant);
+        }
+      } else {
+        const category = sanitizeString(row['Category']);
+        const description = sanitizeString(row['Product Description'] || '');
+        const rating = Number(row['Catalog Display Rating']) || 0;
+        const gst = Number(row['GST Rate']) || 0;
+
+        const rawImage = sanitizeString(row['Product Image URL']);
+        const image = rawImage ? extractRealImageUrl(rawImage) : 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=600';
+
+        insertDocsMap.set(key, {
+          name,
+          brand,
+          category,
+          description,
+          image,
+          rating,
+          gst,
+          uploadSource: 'bulk',
+          variants: [newVariant]
+        });
+      }
+    });
+
+    let insertedCount = 0;
+    if (insertDocsMap.size > 0) {
+      const docsToInsert = Array.from(insertDocsMap.values());
+      const result = await Product.insertMany(docsToInsert);
+      insertedCount = result.length;
+    }
+
+    let updatedCount = 0;
+    if (updateOps.length > 0) {
+      await Product.bulkWrite(updateOps);
+      updatedCount = updateOps.length;
+    }
+
+    res.json({
+      success: true,
+      totalRows: rows.length,
+      importedCount: insertedCount,
+      updatedCount: updatedCount,
+      duplicateCount: 0,
+      failedCount: failedRows.length,
+      failedRows,
+      duplicateRows: []
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get paginated, sorted, and searched products with statistics for admin console
+// @route   GET /api/admin/products
+// @access  Private/Admin
+const getAdminProducts = async (req, res, next) => {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    const filter = {};
+
+    // 1. Tab filtering
+    if (req.query.tab === 'manual') {
+      filter.uploadSource = 'manual';
+    } else if (req.query.tab === 'bulk') {
+      filter.uploadSource = 'bulk';
+    }
+
+    // 2. Search filtering (Product Name, Brand, Category Name)
+    if (req.query.search && req.query.search.trim() !== '') {
+      const searchRegex = { $regex: req.query.search.trim(), $options: 'i' };
+      filter.$or = [
+        { name: searchRegex },
+        { brand: searchRegex },
+        { category: searchRegex }
+      ];
+    }
+
+    // 3. Sorting Options Mapping
+    let sortOption = {};
+    let collationEnabled = false;
+
+    switch (req.query.sort) {
+      case '2': // Oldest Upload First
+        sortOption = { createdAt: 1 };
+        break;
+      case '3': // Stock Low -> High
+        sortOption = { 'variants.countInStock': 1 };
+        break;
+      case '4': // Stock High -> Low
+        sortOption = { 'variants.countInStock': -1 };
+        break;
+      case '5': // Price Low -> High
+        sortOption = { 'variants.price': 1 };
+        break;
+      case '6': // Price High -> Low
+        sortOption = { 'variants.price': -1 };
+        break;
+      case '7': // Product Name (A -> Z)
+        sortOption = { name: 1 };
+        collationEnabled = true;
+        break;
+      case '8': // Product Name (Z -> A)
+        sortOption = { name: -1 };
+        collationEnabled = true;
+        break;
+      case '9': // Brand Name (A -> Z)
+        sortOption = { brand: 1 };
+        collationEnabled = true;
+        break;
+      case '10': // Brand Name (Z -> A)
+        sortOption = { brand: -1 };
+        collationEnabled = true;
+        break;
+      case '11': // Category Name (A -> Z)
+        sortOption = { category: 1 };
+        collationEnabled = true;
+        break;
+      case '12': // Category Name (Z -> A)
+        sortOption = { category: -1 };
+        collationEnabled = true;
+        break;
+      case '13': // Rating High -> Low
+        sortOption = { rating: -1 };
+        break;
+      case '14': // Rating Low -> High
+        sortOption = { rating: 1 };
+        break;
+      case '1': // Latest Upload First
+      default:
+        sortOption = { createdAt: -1 };
+        break;
+    }
+
+    // 4. Counts Statistics (Full database sizes for All, Manual, Bulk)
+    const allCount = await Product.countDocuments({});
+    const manualCount = await Product.countDocuments({ uploadSource: 'manual' });
+    const bulkCount = await Product.countDocuments({ uploadSource: 'bulk' });
+
+    // 5. Total count for this specific filter (to compute page numbers)
+    const totalFilteredProducts = await Product.countDocuments(filter);
+
+    let query = Product.find(filter)
+      .sort(sortOption)
+      .skip(skip)
+      .limit(limit);
+
+    if (collationEnabled) {
+      query = query.collation({ locale: 'en', strength: 2 });
+    }
+
+    const products = await query;
+
+    res.json({
+      products,
+      page,
+      pages: Math.ceil(totalFilteredProducts / limit),
+      totalFilteredProducts,
+      allCount,
+      manualCount,
+      bulkCount
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Convert category of all matching products and remove unused category names
+// @route   POST /api/admin/products/convert-category
+// @access  Private/Admin
+const convertCategory = async (req, res, next) => {
+  try {
+    const { sourceCategory, targetCategory } = req.body;
+    if (!sourceCategory || !targetCategory) {
+      res.status(400);
+      throw new Error('Both source and target categories are required.');
+    }
+
+    const categoryRegex = /^[a-zA-Z\s&]+$/;
+    if (!categoryRegex.test(targetCategory.trim())) {
+      res.status(400);
+      throw new Error('Target category contains invalid characters. Only alphabets, spaces, and ampersands are allowed.');
+    }
+
+    const result = await Product.updateMany(
+      { category: sourceCategory.trim() },
+      { category: targetCategory.trim() }
+    );
+
+    res.json({
+      success: true,
+      modifiedCount: result.modifiedCount,
+      message: `Successfully converted ${result.modifiedCount} products from "${sourceCategory}" to "${targetCategory}".`
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update only the image URL of a specific product
+// @route   PUT /api/admin/products/:id/image
+// @access  Private/Admin
+const updateProductImage = async (req, res, next) => {
+  try {
+    const { image } = req.body;
+    if (image === undefined || image === null || image.trim() === '') {
+      res.status(400);
+      throw new Error('Image URL is required.');
+    }
+
+    const product = await Product.findById(req.params.id);
+    if (product) {
+      product.image = extractRealImageUrl(image);
+      const updatedProduct = await product.save();
+      res.json(updatedProduct);
+    } else {
+      res.status(404);
+      throw new Error('Product not found.');
+    }
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   getAnalytics,
   createProduct,
@@ -512,4 +1113,8 @@ export {
   restockProductVariant,
   updateOrderToOutForDelivery,
   updateOrder,
-};
+  bulkUploadProducts,
+  getAdminProducts,
+  convertCategory,
+  updateProductImage,
+};

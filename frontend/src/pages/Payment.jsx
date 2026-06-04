@@ -88,7 +88,7 @@ const Payment = () => {
 
   return (
     <div
-      className={`max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-xs p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 ${
+      className={`max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-xs p-4 md:p-8 my-4 md:my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 ${
         mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
       } hover:shadow-md`}
     >
@@ -165,7 +165,7 @@ const Payment = () => {
               Total Amount:
             </span>
             <span className="text-xl font-bold text-green-600">
-              ₹{order.totalPrice.toFixed(2)}
+              ₹{order.totalPrice.toFixed(0)}
             </span>
           </div>
         </div>

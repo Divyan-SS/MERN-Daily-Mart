@@ -1,6 +1,6 @@
 // frontend/src/pages/RoutineCartPage.jsx
 
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
@@ -9,7 +9,7 @@ import { ToastContext } from '../context/ToastContext';
 
 const RoutineCartPage = () => {
   const { routineName } = useParams();
-  const { showConfirm } = useContext(ToastContext);
+  const { showConfirm, showToast } = useContext(ToastContext);
   const decodedRoutineName = decodeURIComponent(routineName);
   const navigate = useNavigate();
 
@@ -23,11 +23,14 @@ const RoutineCartPage = () => {
     removeFromContext,
     deleteRoutine,
     checkoutEntireRoutine,
+    saveProductEdit,
     discardSelectedProducts
   } = useContext(CartContext);
 
   const [mounted, setMounted] = useState(false);
   const [liveInventoryState, setLiveInventoryState] = useState([]);
+  const [discardedItemKeys, setDiscardedItemKeys] = useState([]);
+  const [discardHistory, setDiscardHistory] = useState([]);
 
   // LOCAL MODAL EDITOR STATES
   const [editingItem, setEditingItem] = useState(null);
@@ -36,6 +39,25 @@ const RoutineCartPage = () => {
   const [editorQty, setEditorQty] = useState(1);
   const [editorRoutineTarget, setEditorRoutineTarget] = useState(decodedRoutineName);
   const [modalLoading, setModalLoading] = useState(false);
+
+  const [showEditorVariantDropdown, setShowEditorVariantDropdown] = useState(false);
+  const [showEditorRoutineDropdown, setShowEditorRoutineDropdown] = useState(false);
+
+  const editorVariantRef = useRef(null);
+  const editorRoutineRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (editorVariantRef.current && !editorVariantRef.current.contains(event.target)) {
+        setShowEditorVariantDropdown(false);
+      }
+      if (editorRoutineRef.current && !editorRoutineRef.current.contains(event.target)) {
+        setShowEditorRoutineDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // AUTOMATED STOCK RESYNC REFRESH LOOP: Protects multi-user baseline overrides continuously
   useEffect(() => {
@@ -62,6 +84,55 @@ const RoutineCartPage = () => {
 
   // Isolate custom routine entries belonging strictly to this saved collection context
   const targetRoutineItems = cartItems.filter((item) => item.routineName === decodedRoutineName);
+
+  // Visible items after applying the session discard filters
+  const visibleRoutineItems = targetRoutineItems.filter(item => {
+    const key = `${item.product}-${item.variantName}-${decodedRoutineName}`;
+    return !discardedItemKeys.includes(key);
+  });
+
+  const visibleSelectedItemsCount = selectedItems.filter(key => {
+    if (!key.endsWith(`-${decodedRoutineName}`)) return false;
+    return !discardedItemKeys.includes(key);
+  }).length;
+
+  const handleDiscardSelectedProducts = () => {
+    const routineContextTag = decodedRoutineName;
+    const selectedKeysForThisRoutine = selectedItems.filter(key => key.endsWith(`-${routineContextTag}`));
+    
+    if (selectedKeysForThisRoutine.length === 0) return;
+
+    const itemsToDiscard = targetRoutineItems.filter(item => {
+      const key = `${item.product}-${item.variantName}-${decodedRoutineName}`;
+      return selectedKeysForThisRoutine.includes(key) && !discardedItemKeys.includes(key);
+    });
+
+    if (itemsToDiscard.length === 0) return;
+
+    const newKeys = itemsToDiscard.map(item => `${item.product}-${item.variantName}-${decodedRoutineName}`);
+    
+    setDiscardedItemKeys(prev => [...prev, ...newKeys]);
+
+    const discardAction = {
+      id: Date.now(),
+      count: itemsToDiscard.length,
+      keys: newKeys,
+    };
+    setDiscardHistory(prev => [...prev, discardAction]);
+
+    // Timer to automatically expire undo notification after 8 seconds
+    setTimeout(() => {
+      setDiscardHistory(prev => prev.filter(act => act.id !== discardAction.id));
+    }, 8000);
+  };
+
+  const handleUndoDiscard = (actionId) => {
+    const action = discardHistory.find(act => act.id === actionId);
+    if (!action) return;
+
+    setDiscardedItemKeys(prev => prev.filter(k => !action.keys.includes(k)));
+    setDiscardHistory(prev => prev.filter(act => act.id !== actionId));
+  };
 
   const updateQtyHandler = (item, action) => {
     const change = action === 'increment' ? 1 : -1;
@@ -110,8 +181,8 @@ const RoutineCartPage = () => {
   };
 
   const handleCheckoutEntireRoutine = () => {
-    if (targetRoutineItems.length === 0) return;
-    checkoutEntireRoutine(decodedRoutineName);
+    if (visibleRoutineItems.length === 0) return;
+    checkoutEntireRoutine(decodedRoutineName, discardedItemKeys);
     setActiveRoutine(null); 
     navigate('/cart');
   };
@@ -132,7 +203,7 @@ const RoutineCartPage = () => {
     }
   };
 
-  const handleSaveInlineEditorChanges = (e) => {
+  const handleSaveInlineEditorChanges = async (e) => {
     e.preventDefault();
     if (!editorProductData) return;
 
@@ -143,22 +214,77 @@ const RoutineCartPage = () => {
       .filter((x) => x.product === editingItem.product && x.variantName === editorVariant && !(x.routineName === decodedRoutineName && x.variantName === editingItem.variantName))
       .reduce((acc, x) => acc + x.qty, 0);
 
+    const isDifferentRoutine = editorRoutineTarget !== decodedRoutineName;
+    const targetRoutineItem = cartItems.find(
+      (x) => x.product === editingItem.product && x.variantName === editorVariant && x.routineName === editorRoutineTarget
+    );
+    const currentQtyInTarget = targetRoutineItem ? targetRoutineItem.qty : 0;
+    const addedQtyInTarget = isDifferentRoutine ? editorQty - currentQtyInTarget : 0;
+
+    if (totalVariantQtyOutsideThisRow + editorQty + addedQtyInTarget > chosenVariant.countInStock) {
+      alert(`Requested amount exceeds real-time concurrent warehouse thresholds (${chosenVariant.countInStock} total units exist).`);
+      return;
+    }
+
+    try {
+      setModalLoading(true);
+      await saveProductEdit(
+        decodedRoutineName,
+        editingItem,
+        editorProductData,
+        editorVariant,
+        editorQty,
+        editorRoutineTarget,
+        true
+      );
+      showToast('Product successfully saved and copy created in destination routine.', 'success');
+      setEditingItem(null);
+      setEditorProductData(null);
+    } catch (err) {
+      console.error(err);
+      showToast(`Failed to save product: ${err.message}`, 'error');
+    } finally {
+      setModalLoading(false);
+    }
+  };
+
+  const handleSaveACopy = async (e) => {
+    e.preventDefault();
+    if (!editorProductData) return;
+
+    const chosenVariant = editorProductData.variants.find(v => v.name === editorVariant);
+    if (!chosenVariant) return;
+
+    const isNewVariant = editorVariant !== editingItem.variantName;
+    const totalVariantQtyOutsideThisRow = cartItems
+      .filter((x) => x.product === editingItem.product && x.variantName === editorVariant && !(x.routineName === decodedRoutineName && x.variantName === (isNewVariant ? editorVariant : editingItem.variantName)))
+      .reduce((acc, x) => acc + x.qty, 0);
+
     if (totalVariantQtyOutsideThisRow + editorQty > chosenVariant.countInStock) {
       alert(`Requested amount exceeds real-time concurrent warehouse thresholds (${chosenVariant.countInStock} total units exist).`);
       return;
     }
 
-    removeFromContext(editingItem.product, editingItem.variantName, decodedRoutineName);
-
-    addToRoutine(
-      { _id: editorProductData._id, name: editorProductData.name, image: editorProductData.image, variants: editorProductData.variants },
-      editorVariant,
-      editorQty,
-      editorRoutineTarget
-    );
-
-    setEditingItem(null);
-    setEditorProductData(null);
+    try {
+      setModalLoading(true);
+      await saveProductEdit(
+        decodedRoutineName,
+        editingItem,
+        editorProductData,
+        editorVariant,
+        editorQty,
+        decodedRoutineName,
+        false
+      );
+      showToast('Changes saved to routine successfully.', 'success');
+      setEditingItem(null);
+      setEditorProductData(null);
+    } catch (err) {
+      console.error(err);
+      showToast(`Failed to save product: ${err.message}`, 'error');
+    } finally {
+      setModalLoading(false);
+    }
   };
 
   return (
@@ -219,7 +345,7 @@ const RoutineCartPage = () => {
       )}
 
       {/* EMPTY STRUCTURAL GRID FALLBACK */}
-      {targetRoutineItems.length === 0 ? (
+      {visibleRoutineItems.length === 0 ? (
         <div className="text-center py-16 bg-white border border-dashed border-gray-300 rounded-2xl max-w-2xl mx-auto p-6 shadow-xs animate-routine-row">
           <span className="text-5xl block mb-4">📦</span>
           <h2 className="text-gray-800 text-sm font-bold uppercase tracking-wider mb-1">
@@ -247,7 +373,7 @@ const RoutineCartPage = () => {
           </div>
 
           <div className="grid grid-cols-1 gap-4">
-            {targetRoutineItems.map((item, index) => {
+            {visibleRoutineItems.map((item, index) => {
               const itemKey = `${item.product}-${item.variantName}-${decodedRoutineName}`;
               const isSelected = selectedItems.includes(itemKey);
 
@@ -446,8 +572,8 @@ const RoutineCartPage = () => {
 
               <button
                 type="button"
-                onClick={() => discardSelectedProducts(decodedRoutineName)}
-                disabled={selectedItems.length === 0}
+                onClick={handleDiscardSelectedProducts}
+                disabled={visibleSelectedItemsCount === 0}
                 className="text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] uppercase tracking-wider px-5 py-2.5 rounded-lg font-bold transition-all disabled:opacity-40 cursor-pointer w-full sm:w-auto text-center"
               >
                 Discard Checked Items
@@ -486,17 +612,40 @@ const RoutineCartPage = () => {
             ) : editorProductData ? (
               <form onSubmit={handleSaveInlineEditorChanges} className="space-y-4">
                 
-                <div className="space-y-1">
+                <div className="space-y-1" ref={editorVariantRef}>
                   <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Select Variant Size</label>
-                  <select
-                    value={editorVariant}
-                    onChange={(e) => setEditorVariant(e.target.value)}
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg p-2.5 text-xs text-white outline-none cursor-pointer font-semibold"
-                  >
-                    {editorProductData.variants?.map(v => (
-                      <option key={v.name} value={v.name}>{v.name} — (₹{v.price}) — Stock: {v.countInStock}</option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowEditorVariantDropdown(!showEditorVariantDropdown)}
+                      className="w-full bg-gray-800 border border-gray-750 rounded-lg p-2.5 text-xs text-white flex items-center justify-between cursor-pointer focus:border-gray-600 transition-colors font-semibold outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                    >
+                      <span>{editorVariant}</span>
+                      <span className="text-[8px] text-gray-400 select-none">▼</span>
+                    </button>
+                    
+                    {showEditorVariantDropdown && (
+                      <div className="absolute left-0 right-0 mt-1 bg-gray-800 border border-gray-750 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                        {editorProductData.variants?.map((v) => (
+                          <button
+                            key={v.name}
+                            type="button"
+                            onClick={() => {
+                              setEditorVariant(v.name);
+                              setShowEditorVariantDropdown(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors hover:bg-gray-700 hover:text-white block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                              editorVariant === v.name
+                                ? 'text-emerald-400 bg-gray-750 font-black'
+                                : 'text-gray-300 font-semibold'
+                            }`}
+                          >
+                            {v.name} — (₹{v.price}) — Stock: {v.countInStock}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   {(() => {
                     const chosen = editorProductData.variants?.find(v => v.name === editorVariant);
                     return (
@@ -532,27 +681,58 @@ const RoutineCartPage = () => {
                   })()}
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1" ref={editorRoutineRef}>
                   <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider">Reallocate to Routine Group</label>
-                  <select
-                    value={editorRoutineTarget}
-                    onChange={(e) => setEditorRoutineTarget(e.target.value)}
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg p-2.5 text-xs text-white outline-none cursor-pointer font-semibold"
-                  >
-                    {routinesList.map(name => (
-                      <option key={name} value={name}>📁 {name}</option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowEditorRoutineDropdown(!showEditorRoutineDropdown)}
+                      className="w-full bg-gray-800 border border-gray-750 rounded-lg p-2.5 text-xs text-white flex items-center justify-between cursor-pointer focus:border-gray-600 transition-colors font-semibold outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                    >
+                      <span>📁 {editorRoutineTarget}</span>
+                      <span className="text-[8px] text-gray-400 select-none">▼</span>
+                    </button>
+
+                    {showEditorRoutineDropdown && (
+                      <div className="absolute left-0 right-0 mt-1 bg-gray-800 border border-gray-750 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto custom-scrollbar border-t-2 border-t-emerald-600 overflow-hidden">
+                        {routinesList.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => {
+                              setEditorRoutineTarget(name);
+                              setShowEditorRoutineDropdown(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors hover:bg-gray-700 hover:text-white block outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
+                              editorRoutineTarget === name
+                                ? 'text-emerald-400 bg-gray-750 font-black'
+                                : 'text-gray-300 font-semibold'
+                            }`}
+                          >
+                            📁 {name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="pt-2 flex justify-end gap-2 text-[10px] uppercase font-bold tracking-wider">
                   <button type="button" onClick={() => { setEditingItem(null); setEditorProductData(null); }} className="bg-transparent text-gray-400 hover:text-white px-4 py-2 cursor-pointer">Cancel</button>
                   <button
+                    type="button"
+                    onClick={handleSaveACopy}
+                    disabled={!editorProductData.variants?.find(v => v.name === editorVariant) || editorProductData.variants.find(v => v.name === editorVariant).countInStock === 0}
+                    className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg shadow-sm cursor-pointer disabled:bg-gray-800 disabled:text-gray-600 disabled:cursor-not-allowed"
+                  >
+                    Save a Copy
+                  </button>
+                  <button
                     type="submit"
                     disabled={!editorProductData.variants?.find(v => v.name === editorVariant) || editorProductData.variants.find(v => v.name === editorVariant).countInStock === 0}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow-sm cursor-pointer disabled:bg-gray-800 disabled:text-gray-600 disabled:cursor-not-allowed"
                   >
-                    Save Internal Link
+                    Save & Move
                   </button>
                 </div>
 
@@ -561,6 +741,30 @@ const RoutineCartPage = () => {
           </div>
         </div>,
         document.body
+      )}
+
+      {/* UNDO SNACKBAR TOAST OVERLAY */}
+      {discardHistory.length > 0 && (
+        <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 max-w-sm w-full pointer-events-none">
+          {discardHistory.map((action) => (
+            <div
+              key={action.id}
+              className="pointer-events-auto bg-gray-900 text-white rounded-xl px-4 py-3 shadow-2xl flex items-center justify-between gap-4 border border-gray-800 animate-fadeIn text-xs font-bold text-left"
+            >
+              <div className="flex items-center gap-2">
+                <span>🗑️</span>
+                <span>{action.count} {action.count === 1 ? 'item' : 'items'} discarded.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleUndoDiscard(action.id)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded font-black uppercase tracking-wider text-[10px] cursor-pointer transition-colors active:scale-95 border-none outline-none"
+              >
+                Undo
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
     </div>

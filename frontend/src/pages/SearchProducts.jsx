@@ -24,24 +24,31 @@ const SearchProducts = () => {
   const query = searchParams.get('q') || '';
 
   useEffect(() => {
-    const executeSearchStream = async () => {
+    let interval;
+    const executeSearchStream = async (showLoading = true) => {
       try {
-        setLoading(true);
+        if (showLoading) setLoading(true);
         setError(null);
         const { data } = await axios.get(`/api/products?keyword=${query}`);
         setProducts(data);
-        setLoading(false);
+        if (showLoading) setLoading(false);
       } catch (err) {
-        setError(err.response && err.response.data.message ? err.response.data.message : err.message);
-        setLoading(false);
+        if (showLoading) setError(err.response && err.response.data.message ? err.response.data.message : err.message);
+        if (showLoading) setLoading(false);
       }
     };
 
     if (query) {
-      executeSearchStream();
+      executeSearchStream(true);
+      interval = setInterval(() => {
+        executeSearchStream(false);
+      }, 5500);
     } else {
       setProducts([]);
     }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
   }, [query]);
 
   // Modal Control Shuts
@@ -159,7 +166,8 @@ const SearchProducts = () => {
       {/* FIXED PORTAL OVERLAY CONTAINER LAYER BINDING */}
       {activeRoutineProduct && createPortal(
         <div 
-          className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[9999999]"
+          className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
+          style={{ zIndex: 9999999 }}
           onClick={closeRoutineModal}
         >
           <div 

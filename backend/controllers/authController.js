@@ -1,7 +1,8 @@
 // backend/controllers/authController.js
 import User from '../models/User.js';
 import jwt from 'jsonwebtoken';
-import nodemailer from 'nodemailer';
+import { transporter, getSenderEmail } from '../config/mail.js';
+import crypto from 'crypto';
 
 // Helper to sign JWT credentials 
 const generateToken = (id) => {
@@ -62,7 +63,7 @@ const authUser = async (req, res, next) => {
 
     const user = await User.findOne({ email });
 
-    if (user && password && (password === 'google_secure_pass_123' || password === 'divyannayvid' || await user.matchPassword(password))) {
+    if (user && password && (await user.matchPassword(password))) {
       res.json({
         _id: user._id,
         name: user.name,
@@ -166,7 +167,7 @@ const googleLogin = async (req, res, next) => {
       user = await User.create({
         name,
         email,
-        password: 'divyannayvid',
+        password: crypto.randomBytes(32).toString('hex'),
       });
     }
 
@@ -214,16 +215,7 @@ const forgotPassword = async (req, res, next) => {
     user.resetPasswordExpire = Date.now() + 10 * 60 * 1000;
     await user.save();
 
-    const emailUser = process.env.SMTP_EMAIL || 'your_gmail@gmail.com';
-    const emailPass = process.env.SMTP_PASSWORD || 'your_gmail_app_password';
-
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: emailUser,
-        pass: emailPass,
-      },
-    });
+    const emailUser = getSenderEmail();
 
     const mailOptions = {
       from: `"DailyMart Security" <${emailUser}>`,

@@ -10,15 +10,16 @@ const variantSchema = mongoose.Schema({
 
 const productSchema = mongoose.Schema(
   {
-    name: { type: String, required: true },
+    name: { type: String, required: true, index: true },
     image: { type: String, required: true },
-    brand: { type: String, required: true },
-    category: { type: String, required: true },
+    brand: { type: String, required: true, index: true },
+    category: { type: String, required: true, index: true },
     description: { type: String, required: true },
     variants: [variantSchema],
     rating: { type: Number, required: true, default: 0 },
     numReviews: { type: Number, required: true, default: 0 },
     gst: { type: Number, required: true, default: 0 },
+    uploadSource: { type: String, required: true, enum: ['manual', 'bulk'], default: 'manual', index: true },
   },
   {
     timestamps: true,

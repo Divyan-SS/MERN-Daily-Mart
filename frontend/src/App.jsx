@@ -31,7 +31,7 @@ const Layout = ({ children }) => (
   <div className="min-h-screen flex flex-col bg-gray-50 text-gray-900 selection:bg-emerald-500 selection:text-white">
     <ScrollRestoration />
     <Navbar />
-    <main className="flex-grow max-w-[1400px] w-full mx-auto px-4 py-8">
+    <main className="flex-grow max-w-[1400px] w-full mx-auto px-4 py-4 lg:py-8">
       {children}
     </main>
     <Footer />

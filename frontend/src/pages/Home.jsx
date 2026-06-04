@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
-import { createPortal } from 'react-dom';
 import axios from 'axios';
 import ProductCard from '../components/ProductCard';
+import CategoryCarousel from '../components/CategoryCarousel';
+import RoutineOrganizerModal from '../components/RoutineOrganizerModal';
 import { CartContext } from '../context/CartContext';
 
 const Home = () => {
@@ -165,11 +166,11 @@ const Home = () => {
             {[...Array(2)].map((_, catIdx) => (
               <div key={catIdx} className="space-y-2 sm:space-y-3">
                 <div className="h-6 w-48 bg-gray-100 rounded-md animate-pulse px-4 sm:px-0"></div>
-                <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-2 -mx-4 px-4 scrollbar-none sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-3 sm:pb-3">
+                <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-3 scrollbar-none px-4 -mx-4 sm:mx-0 sm:px-0">
                   {[...Array(4)].map((_, n) => (
                     <div
                       key={n}
-                      className="flex-shrink-0 w-[185px] xs:w-[215px] snap-start sm:w-auto bg-white border border-gray-300 rounded-xl p-2 flex flex-col justify-between aspect-square lg:aspect-none lg:h-[350px] animate-pulse"
+                      className="flex-shrink-0 w-[155px] xs:w-[175px] sm:w-[195px] md:w-[210px] lg:w-[220px] snap-start bg-white border border-gray-300 rounded-xl p-3 flex flex-col justify-between h-[300px] animate-pulse"
                     >
                       <div className="h-[45%] bg-gray-100 rounded-lg w-full" />
                       <div className="h-[50%] flex flex-col justify-between py-1">
@@ -222,19 +223,11 @@ const Home = () => {
                   </Link>
                 </div>
 
-                <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-2 -mx-4 px-4 scrollbar-none sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-3 sm:pb-3">
-                  {categoryProducts.map((product) => (
-                    <div
-                      key={product._id}
-                      className={`flex-shrink-0 w-[185px] xs:w-[215px] snap-start sm:w-auto ${activeRoutineProduct ? 'pointer-events-none animate-none transform-none' : ''}`}
-                    >
-                      <ProductCard
-                        product={product}
-                        onOpenRoutineModal={handleOpenRoutineModalTrigger}
-                      />
-                    </div>
-                  ))}
-                </div>
+                <CategoryCarousel
+                  categoryProducts={categoryProducts}
+                  onOpenRoutineModal={handleOpenRoutineModalTrigger}
+                  activeRoutineProduct={activeRoutineProduct}
+                />
               </div>
             ))}
           </div>
@@ -256,96 +249,16 @@ const Home = () => {
       </div>
 
       {/* FIXED PORTAL MODAL */}
-      {activeRoutineProduct &&
-        createPortal(
-          <div
-            onClick={closeRoutineModal}
-            className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-[9999999]"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xl space-y-4 text-center animate-fade w-full max-w-[325px]"
-            >
-              <div className="pb-1">
-                <h3 className="text-sm font-extrabold text-gray-900 uppercase tracking-tight text-center">
-                  Organize Into Routine Group
-                </h3>
-              </div>
-
-              {/* EXISTING ROUTINES */}
-              <div className="space-y-1.5">
-                <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">
-                  Select Existing Routine
-                </label>
-
-                {routinesList.length === 0 ? (
-                  <p className="text-[11px] text-gray-400 italic bg-gray-50 rounded-lg p-2.5 text-center border border-dashed border-gray-200">
-                    No custom routines built yet.
-                  </p>
-                ) : (
-                  <div className="max-h-28 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg bg-white custom-scrollbar">
-                    {routinesList.map((routineName) => (
-                      <div
-                        key={routineName}
-                        className="p-2.5 flex justify-between items-center text-xs gap-2"
-                      >
-                        <span className="font-semibold text-gray-800 flex items-center gap-1 min-w-0 flex-1 text-left">
-                          <span className="truncate">📁 {routineName}</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleAddToExistingRoutineFromModal(routineName)}
-                          className="text-emerald-500 font-bold hover:underline text-[11px] cursor-pointer flex-shrink-0"
-                        >
-                          Instantly Add →
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* CREATE NEW ROUTINE */}
-              <form
-                onSubmit={handleCreateNewRoutineFromModal}
-                className="space-y-1.5 pt-2 border-t border-gray-100"
-              >
-                <label className="block text-[10px] text-gray-400 font-bold uppercase tracking-wider text-center">
-                  Or Create New Custom Routine
-                </label>
-
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., Office Snacks, Breakfast Grid"
-                    value={newRoutineName}
-                    onChange={(e) => setNewRoutineName(e.target.value)}
-                    className="h-9 min-w-0 flex-grow border border-gray-300 bg-white text-xs px-3 rounded outline-none focus:border-gray-400 text-gray-900 font-semibold text-center"
-                  />
-                  <button
-                    type="submit"
-                    className="h-9 bg-gray-900 text-white text-[10px] uppercase tracking-wider font-bold px-4 rounded cursor-pointer flex-shrink-0 flex items-center justify-center"
-                  >
-                    Create
-                  </button>
-                </div>
-              </form>
-
-              {/* CLOSE TRIGGER FOOTER */}
-              <div className="pt-2 border-t border-gray-100 flex justify-center">
-                <button
-                  type="button"
-                  onClick={closeRoutineModal}
-                  className="text-[11px] text-gray-500 font-bold uppercase tracking-wider hover:text-gray-800 transition-colors cursor-pointer"
-                >
-                  Close Window
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <RoutineOrganizerModal
+        activeRoutineProduct={activeRoutineProduct}
+        routinesList={routinesList}
+        onClose={closeRoutineModal}
+        onAddToExisting={handleAddToExistingRoutineFromModal}
+        onCreateNew={(name) => {
+          addToRoutine(activeRoutineProduct, activeVariantName, 1, name);
+          closeRoutineModal();
+        }}
+      />
 
       {/* Floating Go to Cart button */}
       {(() => {

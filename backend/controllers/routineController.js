@@ -1,5 +1,46 @@
 // backend/controllers/routineController.js
 import Routine from '../models/Routine.js';
+import Product from '../models/Product.js';
+
+// Helper validator for routine items
+const validateRoutineItems = async (items) => {
+  if (!items) return [];
+  if (!Array.isArray(items)) {
+    throw new Error('Items list must be an array');
+  }
+
+  const validatedItems = [];
+  for (const item of items) {
+    if (!item.product) {
+      throw new Error('Product identity reference is required for each routine item');
+    }
+    const product = await Product.findById(item.product);
+    if (!product) {
+      throw new Error(`Product with ID ${item.product} does not exist`);
+    }
+
+    if (!item.variantName) {
+      throw new Error(`Variant name is required for product ${product.name}`);
+    }
+    const variant = product.variants.find(v => v.name === item.variantName);
+    if (!variant) {
+      throw new Error(`Variant "${item.variantName}" does not exist for product "${product.name}"`);
+    }
+
+    const qty = parseInt(item.qty, 10);
+    if (isNaN(qty) || qty <= 0) {
+      throw new Error(`Quantity for product "${product.name}" must be a positive integer`);
+    }
+
+    validatedItems.push({
+      product: product._id,
+      variantName: variant.name,
+      qty: qty,
+      price: variant.price, // Override/ensure price matches the database variant price
+    });
+  }
+  return validatedItems;
+};
 
 // @desc    Get logged in user routines
 // @route   GET /api/routines
@@ -25,19 +66,21 @@ const createRoutine = async (req, res, next) => {
       throw new Error('Validation failure: Routine name tag identity is required');
     }
 
+    const validatedItems = await validateRoutineItems(items);
+
     // MULTI-USER CHECK: Verify if this specific user already has a routine folder with this exact name
     let routine = await Routine.findOne({ user: req.user._id, name: name.trim() });
 
     if (routine) {
       // If the workspace folder already exists for this login profile, merge or append items cleanly
-      routine.items = items || routine.items;
+      routine.items = validatedItems;
       await routine.save();
     } else {
       // Create a pristine custom container matching exclusively this account context token
       routine = new Routine({
         user: req.user._id,
         name: name.trim(),
-        items: items || [],
+        items: validatedItems,
       });
       await routine.save();
     }
@@ -45,6 +88,9 @@ const createRoutine = async (req, res, next) => {
     const populatedRoutine = await Routine.findById(routine._id).populate('items.product');
     res.status(201).json(populatedRoutine);
   } catch (error) {
+    if (res.statusCode === 200) {
+      res.status(400);
+    }
     next(error);
   }
 };
@@ -64,8 +110,12 @@ const updateRoutine = async (req, res, next) => {
         throw new Error('Security restriction: Not authorized to alter this routine map data block');
       }
 
-      routine.name = name || routine.name;
-      routine.items = items || routine.items;
+      if (name) {
+        routine.name = name.trim();
+      }
+      if (items) {
+        routine.items = await validateRoutineItems(items);
+      }
       routine.isActive = typeof isActive !== 'undefined' ? isActive : routine.isActive;
 
       const updatedRoutine = await routine.save();
@@ -76,6 +126,9 @@ const updateRoutine = async (req, res, next) => {
       throw new Error('Routine document map entry not found');
     }
   } catch (error) {
+    if (res.statusCode === 200) {
+      res.status(400);
+    }
     next(error);
   }
 };

@@ -104,7 +104,7 @@ const EBill = () => {
     
     let confirmMsg = '';
     if (isWithinWindow) {
-      confirmMsg = `Are you sure you want to cancel this order? You are within the 1-minute grace period, so you will receive a FULL refund of ₹${order.totalPrice.toFixed(2)}.`;
+      confirmMsg = `Are you sure you want to cancel this order? You are within the 1-minute grace period, so you will receive a FULL refund of ₹${order.totalPrice.toFixed(0)}.`;
     } else {
       confirmMsg = `Are you sure you want to cancel this order? The 1-minute window has elapsed, so you will receive a refund of ₹${(order.itemsPrice + order.taxPrice).toFixed(2)} (the delivery fee of ₹${order.shippingPrice.toFixed(2)} will be retained by the store).`;
     }
@@ -144,7 +144,7 @@ const EBill = () => {
   if (order && order.isCancelled) {
     return (
       <div
-        className="max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0"
+        className="max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-4 md:p-8 my-4 md:my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0"
       >
         <div>
           <span className="text-4xl inline-block animate-bounce">❌</span>
@@ -191,7 +191,7 @@ const EBill = () => {
 
     return (
       <div
-        className={`max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0`}
+        className={`max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-4 md:p-8 my-4 md:my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0`}
       >
         <div>
           <span className="text-4xl animate-bounce inline-block">⏱️</span>
@@ -235,7 +235,7 @@ const EBill = () => {
   if (order && order.isPaid && !order.isCancelled && !order.isDelivered) {
     return (
       <div
-        className="max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-6 md:p-8 my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0"
+        className="max-w-xl mx-auto bg-white border border-gray-300 rounded-2xl shadow-md p-4 md:p-8 my-4 md:my-12 text-center space-y-6 font-sans text-gray-700 transition-all duration-500 opacity-100 translate-y-0"
       >
         <div>
           <span className="text-4xl inline-block animate-pulse">📦</span>
@@ -276,7 +276,7 @@ const EBill = () => {
           </div>
           <div className="border-t border-gray-200 pt-2 flex justify-between font-bold text-gray-850">
             <span>Estimated Total:</span>
-            <span>₹{order.totalPrice.toFixed(2)}</span>
+            <span>₹{order.totalPrice.toFixed(0)}</span>
           </div>
           <p className="text-[9px] text-amber-600 font-medium italic text-center pt-1.5">
             * This summary is for reference only. The official downloadable PDF and invoice options will unlock upon delivery.
@@ -304,7 +304,7 @@ const EBill = () => {
   return (
     <div
       id="bill-receipt-card"
-      className={`max-w-2xl mx-auto bg-white border border-gray-300 shadow-xs rounded-2xl overflow-hidden my-8 p-6 md:p-8 space-y-6 relative font-sans text-gray-700 transition-all duration-500 ${
+      className={`max-w-2xl mx-auto bg-white border border-gray-300 shadow-xs rounded-2xl overflow-hidden my-4 md:my-8 p-4 md:p-8 space-y-6 relative font-sans text-gray-700 transition-all duration-500 ${
         mounted
           ? 'opacity-100 translate-y-0'
           : 'opacity-0 translate-y-3'
@@ -443,58 +443,59 @@ const EBill = () => {
         <h3 className="text-gray-900 text-xs font-medium mb-3 uppercase tracking-wider">
           📦 Items Ordered
         </h3>
-
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-gray-200 text-[11px] text-gray-400 uppercase tracking-wider">
-              <th className="pb-2">Item</th>
-              <th className="pb-2 text-center">Qty</th>
-              <th className="pb-2 text-right">Price</th>
-              <th className="pb-2 text-center">GST Rate</th>
-              <th className="pb-2 text-right">Total</th>
-            </tr>
-          </thead>
-
-          <tbody className="divide-y divide-gray-100">
-            {order.orderItems.map((item) => (
-              <tr
-                key={`${item.product}-${item.variantName}`}
-                className="hover:bg-gray-50/50 transition"
-              >
-                <td className="py-3">
-                  {/* FIXED: Added Brand Ledger display for consistency in checkout/receipt layouts */}
-                  {item.brand && (
-                    <span className="block font-semibold text-[10px] text-emerald-600 uppercase tracking-wider mb-0.5">
-                      {item.brand}
-                    </span>
-                  )}
-                  <span className="text-gray-900 font-medium block">
-                    {item.name}
-                  </span>
-                  <span className="text-[10px] text-gray-400 block mt-0.5">
-                    Size: {item.variantName}
-                  </span>
-                </td>
-
-                <td className="py-3 text-center text-gray-500">
-                  {item.qty}
-                </td>
-
-                <td className="py-3 text-right text-gray-500">
-                  ₹{item.price.toFixed(2)}
-                </td>
-
-                <td className="py-3 text-center text-gray-500 font-bold">
-                  {item.gst || 0}%
-                </td>
-
-                <td className="py-3 text-right text-gray-900 font-medium">
-                  ₹{(item.price * item.qty).toFixed(2)}
-                </td>
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left border-collapse text-xs min-w-[500px]">
+            <thead>
+              <tr className="border-b border-gray-200 text-[11px] text-gray-400 uppercase tracking-wider">
+                <th className="pb-2">Item</th>
+                <th className="pb-2 text-center">Qty</th>
+                <th className="pb-2 text-right">Price</th>
+                <th className="pb-2 text-center">GST Rate</th>
+                <th className="pb-2 text-right">Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+
+            <tbody className="divide-y divide-gray-100">
+              {order.orderItems.map((item) => (
+                <tr
+                  key={`${item.product}-${item.variantName}`}
+                  className="hover:bg-gray-50/50 transition"
+                >
+                  <td className="py-3">
+                    {/* FIXED: Added Brand Ledger display for consistency in checkout/receipt layouts */}
+                    {item.brand && (
+                      <span className="block font-semibold text-[10px] text-emerald-600 uppercase tracking-wider mb-0.5">
+                        {item.brand}
+                      </span>
+                    )}
+                    <span className="text-gray-900 font-medium block">
+                      {item.name}
+                    </span>
+                    <span className="text-[10px] text-gray-400 block mt-0.5">
+                      Size: {item.variantName}
+                    </span>
+                  </td>
+
+                  <td className="py-3 text-center text-gray-500">
+                    {item.qty}
+                  </td>
+
+                  <td className="py-3 text-right text-gray-500">
+                    ₹{item.price.toFixed(2)}
+                  </td>
+
+                  <td className="py-3 text-center text-gray-500 font-bold">
+                    {item.gst || 0}%
+                  </td>
+
+                  <td className="py-3 text-right text-gray-900 font-medium">
+                    ₹{(item.price * item.qty).toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Summary */}
@@ -525,7 +526,7 @@ const EBill = () => {
             Total
           </span>
           <span className="text-green-600 font-semibold text-base">
-            ₹{order.totalPrice.toFixed(2)}
+            ₹{order.totalPrice.toFixed(0)}
           </span>
         </div>
       </div>
