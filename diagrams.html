@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DailyMart Capstone System Diagrams Dashboard</title>
+  <style>
+    /* Global Styles */
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      padding: 2rem;
+      min-height: 100vh;
+    }
+    
+    header {
+      margin-bottom: 2.5rem;
+      text-align: center;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 1.5rem;
+    }
+    
+    h1 {
+      font-size: 2.25rem;
+      font-weight: 700;
+      color: #0f172a;
+      letter-spacing: -0.025em;
+      margin-bottom: 0.5rem;
+    }
+    
+    .subtitle {
+      font-size: 1rem;
+      color: #64748b;
+    }
+    
+    /* Dashboard Grid Layout */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 2.5rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    
+    /* Card Component */
+    .diagram-card {
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .card-header {
+      background-color: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    
+    .card-title {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: #0f172a;
+    }
+    
+    .card-tag {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      padding: 0.25rem 0.75rem;
+      background-color: #e2e8f0;
+      color: #475569;
+      border-radius: 9999px;
+    }
+    
+    .card-body {
+      padding: 2rem;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow-x: auto;
+      background-color: #ffffff;
+    }
+    
+    /* SVG Styling */
+    svg {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      user-select: none;
+    }
+    
+    /* Diagram UML Elements Styling */
+    .node-rect {
+      fill: #f8fafc;
+      stroke: #64748b;
+      stroke-width: 1.5;
+      rx: 6;
+      ry: 6;
+    }
+    
+    .node-rect-blue {
+      fill: #eff6ff;
+      stroke: #3b82f6;
+      stroke-width: 1.5;
+      rx: 6;
+      ry: 6;
+    }
+    
+    .node-rect-green {
+      fill: #f0fdf4;
+      stroke: #22c55e;
+      stroke-dasharray: 4, 4;
+      stroke-width: 1.5;
+      rx: 6;
+      ry: 6;
+    }
+    
+    .node-rect-db {
+      fill: #faf5ff;
+      stroke: #a855f7;
+      stroke-width: 1.5;
+    }
+    
+    .node-oval {
+      fill: #f0fdfa;
+      stroke: #0d9488;
+      stroke-width: 1.5;
+    }
+    
+    .node-oval-admin {
+      fill: #fff7ed;
+      stroke: #ea580c;
+      stroke-width: 1.5;
+    }
+    
+    .node-text {
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+      fill: #1e293b;
+      text-anchor: middle;
+      dominant-baseline: middle;
+    }
+    
+    .node-text-title {
+      font-weight: 700;
+      fill: #0f172a;
+    }
+    
+    .node-text-small {
+      font-size: 11px;
+      fill: #475569;
+    }
+    
+    .edge-line {
+      fill: none;
+      stroke: #475569;
+      stroke-width: 1.5;
+    }
+    
+    .edge-line-dash {
+      fill: none;
+      stroke: #64748b;
+      stroke-width: 1.25;
+      stroke-dasharray: 5, 5;
+    }
+    
+    .edge-text {
+      font-family: 'Inter', sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      fill: #64748b;
+      text-anchor: middle;
+    }
+    
+    .group-box {
+      fill: none;
+      stroke: #cbd5e1;
+      stroke-width: 1.5;
+      stroke-dasharray: 5, 5;
+      rx: 8;
+      ry: 8;
+    }
+    
+    /* Screenshot Toolbar */
+    .toolbar {
+      display: flex;
+      justify-content: center;
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    
+    .btn {
+      padding: 0.625rem 1.25rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 1px solid #cbd5e1;
+      background-color: #ffffff;
+      color: #334155;
+      transition: all 0.15s ease;
+    }
+    
+    .btn:hover {
+      background-color: #f1f5f9;
+      border-color: #94a3b8;
+    }
+    
+    .btn-primary {
+      background-color: #0f172a;
+      color: #ffffff;
+      border: none;
+    }
+    
+    .btn-primary:hover {
+      background-color: #1e293b;
+    }
+    
+    /* Printable/Screenshot layout overrides */
+    @media print {
+      body {
+        background-color: #ffffff;
+        padding: 0;
+      }
+      .toolbar, header {
+        display: none;
+      }
+      .diagram-card {
+        box-shadow: none;
+        border: none;
+        page-break-after: always;
+      }
+      .card-header {
+        border: none;
+        background-color: #ffffff;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>DailyMart Capstone Graphical Diagrams</h1>
+    <div class="subtitle">Clean, high-resolution visual schemas designed for system architecture and design verification.</div>
+  </header>
+
+  <div class="toolbar">
+    <button class="btn btn-primary" onclick="window.print()">Print or Save as PDF</button>
+    <button class="btn" onclick="toggleViewWidth()">Toggle Full Width Screenshot View</button>
+  </div>
+
+  <div class="dashboard-grid" id="dashboardGrid">
+
+    <!-- 1. SYSTEM ARCHITECTURE DIAGRAM -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">1. System Architecture Diagram</div>
+        <span class="card-tag">MVC Vertical Hierarchy</span>
+      </div>
+      <div class="card-body">
+        <svg width="860" height="440" viewBox="0 0 860 440" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#475569" />
+            </marker>
+            <marker id="arrow-blue" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#3b82f6" />
+            </marker>
+            <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+              <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.08" />
+            </filter>
+          </defs>
+
+          <!-- Group Boundary Labels for Vertical Layout -->
+          <text x="30" y="55" class="node-text node-text-small" style="font-weight:700; fill:#94a3b8; text-anchor:start;">LAYER 1: ACTORS</text>
+          <text x="30" y="185" class="node-text node-text-small" style="font-weight:700; fill:#94a3b8; text-anchor:start;">LAYER 2: COMPONENTS</text>
+          <text x="30" y="340" class="node-text node-text-small" style="font-weight:700; fill:#94a3b8; text-anchor:start;">LAYER 3: PERSISTENCE & SERVICES</text>
+
+          <!-- Horizontal Layer Boundaries -->
+          <line x1="20" y1="110" x2="840" y2="110" stroke="#f1f5f9" stroke-width="2" stroke-dasharray="8,8" />
+          <line x1="20" y1="260" x2="840" y2="260" stroke="#f1f5f9" stroke-width="2" stroke-dasharray="8,8" />
+
+          <!-- User Actor (Layer 1) -->
+          <g transform="translate(400, 15)" filter="url(#shadow)">
+            <circle cx="30" cy="15" r="10" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+            <line x1="30" y1="25" x2="30" y2="50" stroke="#475569" stroke-width="1.5"/>
+            <line x1="15" y1="35" x2="45" y2="35" stroke="#475569" stroke-width="1.5"/>
+            <line x1="30" y1="50" x2="20" y2="70" stroke="#475569" stroke-width="1.5"/>
+            <line x1="30" y1="50" x2="40" y2="70" stroke="#475569" stroke-width="1.5"/>
+            <text x="30" y="85" class="node-text" style="font-weight: 700;">User</text>
+          </g>
+
+          <!-- Frontend Component (Layer 2) -->
+          <g transform="translate(150, 140)" filter="url(#shadow)">
+            <rect x="0" y="0" width="220" height="90" class="node-rect-blue" />
+            <rect x="0" y="0" width="220" height="25" fill="#dbeafe" rx="6" ry="0" />
+            <text x="110" y="13" class="node-text node-text-title" style="fill: #1e3a8a;">Frontend (Client Tier)</text>
+            <text x="110" y="42" class="node-text" style="font-size: 12px;">React.js / Vite SPA (Auto-polling)</text>
+            <text x="110" y="65" class="node-text node-text-small">Leaflet / Nominatim Map Panel</text>
+          </g>
+
+          <!-- Backend Component (Layer 2) -->
+          <g transform="translate(490, 140)" filter="url(#shadow)">
+            <rect x="0" y="0" width="220" height="90" class="node-rect" style="fill:#fafaf9; stroke:#78716c;" />
+            <rect x="0" y="0" width="220" height="25" fill="#f5f5f4" rx="6" ry="0" />
+            <text x="110" y="13" class="node-text node-text-title" style="fill: #44403c;">Backend API (Application Tier)</text>
+            <text x="110" y="42" class="node-text" style="font-size: 12px;">Node.js / Express Controllers</text>
+            <text x="110" y="65" class="node-text node-text-small">JWT Guard & Cryptographic Keys</text>
+          </g>
+
+          <!-- MongoDB (Layer 3) -->
+          <g transform="translate(210, 300)" filter="url(#shadow)">
+            <path d="M 0 15 A 50 12 0 0 0 100 15 L 100 70 A 50 12 0 0 1 0 70 Z" class="node-rect-db" />
+            <ellipse cx="50" cy="15" rx="50" ry="12" class="node-rect-db" />
+            <text x="50" y="40" class="node-text node-text-title" style="fill:#581c87;">MongoDB</text>
+            <text x="50" y="58" class="node-text node-text-small" style="fill:#6b21a8;">Mongoose Models</text>
+          </g>
+
+          <!-- External Services container (Layer 3) -->
+          <g transform="translate(490, 280)">
+            <rect x="0" y="0" width="220" height="115" class="group-box" />
+            <text x="110" y="-8" class="node-text node-text-small" style="font-weight: 700; fill: #64748b;">EXTERNAL SERVICES</text>
+            
+            <rect x="15" y="15" width="190" height="24" rx="4" ry="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+            <text x="110" y="27" class="node-text node-text-small">Google Authentication OAuth</text>
+            
+            <rect x="15" y="45" width="190" height="24" rx="4" ry="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+            <text x="110" y="57" class="node-text node-text-small">OSM Nominatim Geocoder</text>
+
+            <rect x="15" y="75" width="190" height="24" rx="4" ry="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+            <text x="110" y="87" class="node-text node-text-small">Nodemailer SMTP Transporter</text>
+          </g>
+
+          <!-- Orthogonal Arrows to avoid crossings -->
+          <!-- User -> Frontend -->
+          <path d="M 400 40 L 260 40 L 260 140" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <text x="330" y="32" class="edge-text">Clicks</text>
+
+          <!-- Frontend -> User -->
+          <path d="M 280 140 L 280 60 L 400 60" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <text x="330" y="72" class="edge-text">UI Updates</text>
+
+          <!-- Frontend <-> Backend API -->
+          <path d="M 370 175 L 490 175" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)" />
+          <text x="430" y="167" class="edge-text" style="fill:#2563eb;">HTTPS Request</text>
+
+          <path d="M 490 195 L 370 195" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)" />
+          <text x="430" y="210" class="edge-text" style="fill:#2563eb;">JSON Response</text>
+
+          <!-- Backend API <-> MongoDB -->
+          <path d="M 520 230 L 520 260 L 260 260 L 260 300" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <text x="380" y="252" class="edge-text">Mongoose Write</text>
+
+          <path d="M 280 300 L 280 275 L 540 275 L 540 230" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <text x="380" y="287" class="edge-text">Verify Doc</text>
+
+          <!-- Backend API <-> External Services -->
+          <path d="M 580 230 L 580 280" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <path d="M 600 280 L 600 230" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          <text x="645" y="255" class="edge-text">Integrate</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- 2. USE CASE DIAGRAM -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">2. Use Case Diagram</div>
+        <span class="card-tag">UML Standard</span>
+      </div>
+      <div class="card-body">
+        <svg width="860" height="420" viewBox="0 0 860 420" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="shadow-soft" x="-10%" y="-10%" width="120%" height="120%">
+              <feDropShadow dx="0" dy="1" stdDeviation="2" flood-opacity="0.05" />
+            </filter>
+          </defs>
+
+          <!-- System Boundary Box -->
+          <rect x="180" y="30" width="500" height="360" rx="8" ry="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" filter="url(#shadow-soft)" />
+          <text x="430" y="52" class="node-text node-text-title" style="fill:#64748b; font-size:14px; text-anchor:middle;">DailyMart E-Commerce System Boundary</text>
+
+          <!-- Left Actor: User -->
+          <g transform="translate(50, 120)">
+            <circle cx="30" cy="20" r="14" fill="#ffffff" stroke="#0d9488" stroke-width="2"/>
+            <line x1="30" y1="34" x2="30" y2="75" stroke="#0d9488" stroke-width="2"/>
+            <line x1="10" y1="48" x2="50" y2="48" stroke="#0d9488" stroke-width="2"/>
+            <line x1="30" y1="75" x2="15" y2="105" stroke="#0d9488" stroke-width="2"/>
+            <line x1="30" y1="75" x2="45" y2="105" stroke="#0d9488" stroke-width="2"/>
+            <text x="30" y="125" class="node-text node-text-title" style="fill:#0f766e;">User</text>
+          </g>
+
+          <!-- Right Actor: Admin -->
+          <g transform="translate(780, 120)">
+            <circle cx="30" cy="20" r="14" fill="#ffffff" stroke="#ea580c" stroke-width="2"/>
+            <line x1="30" y1="34" x2="30" y2="75" stroke="#ea580c" stroke-width="2"/>
+            <line x1="10" y1="48" x2="50" y2="48" stroke="#ea580c" stroke-width="2"/>
+            <line x1="30" y1="75" x2="15" y2="105" stroke="#ea580c" stroke-width="2"/>
+            <line x1="30" y1="75" x2="45" y2="105" stroke="#ea580c" stroke-width="2"/>
+            <text x="30" y="125" class="node-text node-text-title" style="fill:#c2410c;">Admin</text>
+          </g>
+
+          <!-- User Use Cases (Left Side Ovals) -->
+          <g transform="translate(220, 70)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Register & Login</text>
+          </g>
+          
+          <g transform="translate(220, 130)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Browse & Search</text>
+          </g>
+
+          <g transform="translate(220, 190)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Add to Cart & Routine</text>
+          </g>
+
+          <g transform="translate(220, 250)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Place / Checkout Order</text>
+          </g>
+
+          <g transform="translate(220, 310)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Track Order Status</text>
+          </g>
+
+          <!-- Admin Use Cases (Right Side Ovals) -->
+          <g transform="translate(480, 100)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval-admin" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Manage Products</text>
+          </g>
+
+          <g transform="translate(480, 190)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval-admin" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Manage Orders</text>
+          </g>
+
+          <g transform="translate(480, 280)" filter="url(#shadow-soft)">
+            <ellipse cx="90" cy="22" rx="80" ry="20" class="node-oval-admin" />
+            <text x="90" y="22" class="node-text" style="font-size:12px;">Manage Users</text>
+          </g>
+
+          <!-- Association Connections (User -> Ovals) -->
+          <line x1="110" y1="168" x2="230" y2="92" stroke="#0f766e" stroke-width="1.2" />
+          <line x1="110" y1="168" x2="230" y2="152" stroke="#0f766e" stroke-width="1.2" />
+          <line x1="110" y1="168" x2="230" y2="212" stroke="#0f766e" stroke-width="1.2" />
+          <line x1="110" y1="168" x2="230" y2="272" stroke="#0f766e" stroke-width="1.2" />
+          <line x1="110" y1="168" x2="230" y2="332" stroke="#0f766e" stroke-width="1.2" />
+
+          <!-- Association Connections (Admin -> Ovals) -->
+          <line x1="770" y1="168" x2="650" y2="122" stroke="#c2410c" stroke-width="1.2" />
+          <line x1="770" y1="168" x2="650" y2="212" stroke="#c2410c" stroke-width="1.2" />
+          <line x1="770" y1="168" x2="650" y2="302" stroke="#c2410c" stroke-width="1.2" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- 3. ER DIAGRAM (DATABASE DESIGN) -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">3. ER Diagram (Database Structure)</div>
+        <span class="card-tag">Physical Schema Model</span>
+      </div>
+      <div class="card-body">
+        <svg width="860" height="460" viewBox="0 0 860 460" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="one-to-many" viewBox="0 0 20 20" refX="10" refY="10" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+              <path d="M 0 10 L 20 10 M 10 0 L 10 20 M 15 5 L 20 10 L 15 15" fill="none" stroke="#475569" stroke-width="1.5" />
+            </marker>
+            <marker id="one-to-one" viewBox="0 0 20 20" refX="10" refY="10" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+              <path d="M 0 10 L 20 10 M 5 3 L 5 17 M 15 3 L 15 17" fill="none" stroke="#475569" stroke-width="1.5" />
+            </marker>
+          </defs>
+
+          <!-- 1. Users Schema Card -->
+          <g transform="translate(40, 40)" filter="url(#shadow)">
+            <rect x="0" y="0" width="160" height="140" class="node-rect-db" />
+            <rect x="0" y="0" width="160" height="26" fill="#f3e8ff" rx="6" ry="0" />
+            <text x="80" y="14" class="node-text node-text-title" style="fill:#6b21a8;">Users</text>
+            <line x1="0" y1="26" x2="160" y2="26" stroke="#a855f7" stroke-width="1" />
+            
+            <text x="15" y="45" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">PK  _id</text>
+            <text x="15" y="65" class="node-text node-text-small" style="text-anchor:start;">    name</text>
+            <text x="15" y="85" class="node-text node-text-small" style="text-anchor:start;">UK  email</text>
+            <text x="15" y="105" class="node-text node-text-small" style="text-anchor:start;">    password</text>
+            <text x="15" y="125" class="node-text node-text-small" style="text-anchor:start;">    role</text>
+          </g>
+
+          <!-- 2. Cart Schema Card -->
+          <g transform="translate(40, 260)" filter="url(#shadow)">
+            <rect x="0" y="0" width="160" height="120" class="node-rect-db" />
+            <rect x="0" y="0" width="160" height="26" fill="#f3e8ff" rx="6" ry="0" />
+            <text x="80" y="14" class="node-text node-text-title" style="fill:#6b21a8;">Cart</text>
+            <line x1="0" y1="26" x2="160" y2="26" stroke="#a855f7" stroke-width="1" />
+            
+            <text x="15" y="45" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">PK  _id</text>
+            <text x="15" y="65" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">FK  userId</text>
+            <text x="15" y="85" class="node-text node-text-small" style="text-anchor:start;">    items[]</text>
+            <text x="30" y="105" class="node-text node-text-small" style="text-anchor:start; fill:#64748b;">(productId, qty)</text>
+          </g>
+
+          <!-- 3. Orders Schema Card -->
+          <g transform="translate(340, 40)" filter="url(#shadow)">
+            <rect x="0" y="0" width="180" height="160" class="node-rect-db" />
+            <rect x="0" y="0" width="180" height="26" fill="#f3e8ff" rx="6" ry="0" />
+            <text x="90" y="14" class="node-text node-text-title" style="fill:#6b21a8;">Orders</text>
+            <line x1="0" y1="26" x2="180" y2="26" stroke="#a855f7" stroke-width="1" />
+            
+            <text x="15" y="45" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">PK  _id</text>
+            <text x="15" y="65" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">FK  userId</text>
+            <text x="15" y="85" class="node-text node-text-small" style="text-anchor:start;">    items[]</text>
+            <text x="15" y="105" class="node-text node-text-small" style="text-anchor:start;">    totalAmount</text>
+            <text x="15" y="125" class="node-text node-text-small" style="text-anchor:start;">    status</text>
+            <text x="15" y="145" class="node-text node-text-small" style="text-anchor:start;">    createdAt</text>
+          </g>
+
+          <!-- 4. Routines Schema Card -->
+          <g transform="translate(340, 260)" filter="url(#shadow)">
+            <rect x="0" y="0" width="180" height="120" class="node-rect-db" />
+            <rect x="0" y="0" width="180" height="26" fill="#f3e8ff" rx="6" ry="0" />
+            <text x="90" y="14" class="node-text node-text-title" style="fill:#6b21a8;">Routines</text>
+            <line x1="0" y1="26" x2="180" y2="26" stroke="#a855f7" stroke-width="1" />
+            
+            <text x="15" y="45" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">PK  _id</text>
+            <text x="15" y="65" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">FK  userId</text>
+            <text x="15" y="85" class="node-text node-text-small" style="text-anchor:start;">    routineName</text>
+            <text x="15" y="105" class="node-text node-text-small" style="text-anchor:start;">    products[]</text>
+          </g>
+
+          <!-- 5. Products Schema Card -->
+          <g transform="translate(640, 150)" filter="url(#shadow)">
+            <rect x="0" y="0" width="180" height="170" class="node-rect-db" />
+            <rect x="0" y="0" width="180" height="26" fill="#f3e8ff" rx="6" ry="0" />
+            <text x="90" y="14" class="node-text node-text-title" style="fill:#6b21a8;">Products</text>
+            <line x1="0" y1="26" x2="180" y2="26" stroke="#a855f7" stroke-width="1" />
+            
+            <text x="15" y="45" class="node-text node-text-small" style="text-anchor:start; font-weight:700;">PK  _id</text>
+            <text x="15" y="65" class="node-text node-text-small" style="text-anchor:start;">    name</text>
+            <text x="15" y="85" class="node-text node-text-small" style="text-anchor:start;">    brand</text>
+            <text x="15" y="105" class="node-text node-text-small" style="text-anchor:start;">    category</text>
+            <text x="15" y="125" class="node-text node-text-small" style="text-anchor:start;">    price</text>
+            <text x="15" y="145" class="node-text node-text-small" style="text-anchor:start;">    stock</text>
+            <text x="15" y="165" class="node-text node-text-small" style="text-anchor:start;">    image</text>
+          </g>
+
+          <!-- Relationship Connectors with Cardinalities -->
+          
+          <!-- User (1) -> Cart (1:1) -->
+          <path d="M 120 180 L 120 260" fill="none" stroke="#475569" stroke-width="1.5" marker-start="url(#one-to-one)" marker-end="url(#one-to-one)" />
+          <text x="135" y="225" class="edge-text">1 : 1</text>
+          
+          <!-- User (1) -> Orders (1:Many) -->
+          <path d="M 200 110 L 340 110" fill="none" stroke="#475569" stroke-width="1.5" marker-start="url(#one-to-one)" marker-end="url(#one-to-many)" />
+          <text x="270" y="100" class="edge-text">1 : M</text>
+          
+          <!-- User (1) -> Routines (1:Many) (Orthogonal Orthogonal line) -->
+          <path d="M 200 150 L 270 150 L 270 320 L 340 320" fill="none" stroke="#475569" stroke-width="1.5" marker-start="url(#one-to-one)" marker-end="url(#one-to-many)" />
+          <text x="245" y="310" class="edge-text">1 : M</text>
+
+          <!-- Orders -> Products (Embedded Items - Orthogonal Dash Line) -->
+          <path d="M 520 110 L 580 110 L 580 200 L 640 200" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arrow)" />
+          <text x="580" y="95" class="edge-text" style="font-style:italic;">Embedded</text>
+
+          <!-- Routines -> Products (Referenced Products - Orthogonal Dash Line) -->
+          <path d="M 520 320 L 580 320 L 580 250 L 640 250" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arrow)" />
+          <text x="580" y="335" class="edge-text" style="font-style:italic;">References</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- 4. DATA FLOW DIAGRAM -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">4. Data Flow Diagram (DFD Level 0 & Level 1)</div>
+        <span class="card-tag">Functional Flow Model</span>
+      </div>
+      <div class="card-body" style="flex-direction:column; gap:2rem;">
+        
+        <!-- Level 0 DFD -->
+        <div style="width:100%; border-bottom:1px solid #f1f5f9; padding-bottom:1.5rem;">
+          <h3 style="font-size:0.95rem; color:#64748b; margin-bottom:1rem; text-transform:uppercase; font-weight:700;">Level 0 - Context Level</h3>
+          <svg width="860" height="180" viewBox="0 0 860 180" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="dfd-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#475569" />
+              </marker>
+            </defs>
+
+            <!-- External Entity: User -->
+            <g transform="translate(50, 40)" filter="url(#shadow)">
+              <rect x="0" y="0" width="120" height="60" class="node-rect-blue" style="stroke-width:2; fill:#e0f2fe; stroke:#0284c7;"/>
+              <text x="60" y="30" class="node-text node-text-title" style="fill:#0369a1;">USER (Entity)</text>
+            </g>
+
+            <!-- Central Process: DailyMart System -->
+            <g transform="translate(385, 25)" filter="url(#shadow)">
+              <circle cx="45" cy="45" r="45" fill="#f8fafc" stroke="#334155" stroke-width="2" />
+              <text x="45" y="35" class="node-text node-text-title">0.0</text>
+              <text x="45" y="55" class="node-text" style="font-size:12px; font-weight:600;">DailyMart</text>
+            </g>
+
+            <!-- External Entity: Admin -->
+            <g transform="translate(690, 40)" filter="url(#shadow)">
+              <rect x="0" y="0" width="120" height="60" class="node-rect" style="stroke-width:2; fill:#fef3c7; stroke:#d97706;"/>
+              <text x="60" y="30" class="node-text node-text-title" style="fill:#b45309;">ADMIN (Entity)</text>
+            </g>
+
+            <!-- Data Store: MongoDB (represented as open lines) -->
+            <g transform="translate(350, 140)">
+              <line x1="0" y1="0" x2="160" y2="0" stroke="#475569" stroke-width="1.5" />
+              <line x1="0" y1="30" x2="160" y2="30" stroke="#475569" stroke-width="1.5" />
+              <text x="80" y="15" class="node-text" style="font-weight:700; font-size:12px;">D1: MongoDB Database</text>
+            </g>
+
+            <!-- Flow Arrows -->
+            <!-- User -> System -->
+            <path d="M 170 55 L 385 55" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="266" y="45" class="edge-text">Orders/Cart Data</text>
+
+            <!-- System -> User -->
+            <path d="M 385 85 L 170 85" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="266" y="100" class="edge-text">Catalog & Receipts</text>
+
+            <!-- Admin -> System -->
+            <path d="M 690 55 L 475 55" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="569" y="45" class="edge-text">Product Lists</text>
+
+            <!-- System -> Admin -->
+            <path d="M 475 85 L 690 85" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="569" y="100" class="edge-text">System Alerts</text>
+
+            <!-- System <-> DB (Vertical alignment) -->
+            <path d="M 420 115 L 420 140" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <path d="M 440 140 L 440 115" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="450" y="130" class="edge-text" style="text-anchor:start;">CRUD Sync</text>
+          </svg>
+        </div>
+
+        <!-- Level 1 DFD -->
+        <div style="width:100%;">
+          <h3 style="font-size:0.95rem; color:#64748b; margin-bottom:1rem; text-transform:uppercase; font-weight:700;">Level 1 - Process Decomposition</h3>
+          <svg width="860" height="380" viewBox="0 0 860 380" xmlns="http://www.w3.org/2000/svg">
+            <!-- Left Side Entity: User -->
+            <g transform="translate(30, 160)" filter="url(#shadow)">
+              <rect x="0" y="0" width="100" height="50" rx="4" class="node-rect-blue" style="fill:#e0f2fe; stroke:#0284c7;" />
+              <text x="50" y="25" class="node-text node-text-title" style="fill:#0369a1;">User</text>
+            </g>
+
+            <!-- Right Side Entity: Admin -->
+            <g transform="translate(730, 160)" filter="url(#shadow)">
+              <rect x="0" y="0" width="100" height="50" rx="4" class="node-rect" style="fill:#fef3c7; stroke:#d97706;" />
+              <text x="50" y="25" class="node-text node-text-title" style="fill:#b45309;">Admin</text>
+            </g>
+
+            <!-- Processes (Circles) -->
+            <!-- 1.0 Auth -->
+            <g transform="translate(168, 38)" filter="url(#shadow)">
+              <circle cx="32" cy="32" r="32" fill="#fff" stroke="#64748b" stroke-width="1.5" />
+              <text x="32" y="24" class="node-text" style="font-weight:700; font-size:11px;">1.0</text>
+              <text x="32" y="40" class="node-text" style="font-size:11px;">Auth</text>
+            </g>
+
+            <!-- 2.0 Product Catalog -->
+            <g transform="translate(358, 38)" filter="url(#shadow)">
+              <circle cx="32" cy="32" r="32" fill="#fff" stroke="#64748b" stroke-width="1.5" />
+              <text x="32" y="24" class="node-text" style="font-weight:700; font-size:11px;">2.0</text>
+              <text x="32" y="40" class="node-text" style="font-size:11px;">Catalog</text>
+            </g>
+
+            <!-- 3.0 Cart Manager -->
+            <g transform="translate(168, 258)" filter="url(#shadow)">
+              <circle cx="32" cy="32" r="32" fill="#fff" stroke="#64748b" stroke-width="1.5" />
+              <text x="32" y="24" class="node-text" style="font-weight:700; font-size:11px;">3.0</text>
+              <text x="32" y="40" class="node-text" style="font-size:11px;">Cart</text>
+            </g>
+
+            <!-- 4.0 Order Engine -->
+            <g transform="translate(358, 258)" filter="url(#shadow)">
+              <circle cx="32" cy="32" r="32" fill="#fff" stroke="#64748b" stroke-width="1.5" />
+              <text x="32" y="24" class="node-text" style="font-weight:700; font-size:11px;">4.0</text>
+              <text x="32" y="40" class="node-text" style="font-size:11px;">Orders</text>
+            </g>
+
+            <!-- 5.0 Routine Engine -->
+            <g transform="translate(548, 258)" filter="url(#shadow)">
+              <circle cx="32" cy="32" r="32" fill="#fff" stroke="#64748b" stroke-width="1.5" />
+              <text x="32" y="24" class="node-text" style="font-weight:700; font-size:11px;">5.0</text>
+              <text x="32" y="40" class="node-text" style="font-size:11px;">Routine</text>
+            </g>
+
+            <!-- Data Stores -->
+            <!-- D1: User DB -->
+            <g transform="translate(580, 50)">
+              <line x1="0" y1="0" x2="110" y2="0" stroke="#475569" stroke-width="1.2"/>
+              <line x1="0" y1="24" x2="110" y2="24" stroke="#475569" stroke-width="1.2"/>
+              <text x="55" y="12" class="node-text" style="font-size:10px; font-weight:600;">D1: Users DB</text>
+            </g>
+            <!-- D2: Product DB -->
+            <g transform="translate(390, 175)">
+              <line x1="0" y1="0" x2="110" y2="0" stroke="#475569" stroke-width="1.2"/>
+              <line x1="0" y1="24" x2="110" y2="24" stroke="#475569" stroke-width="1.2"/>
+              <text x="55" y="12" class="node-text" style="font-size:10px; font-weight:600;">D2: Products DB</text>
+            </g>
+            <!-- D3: Orders DB -->
+            <g transform="translate(720, 280)">
+              <line x1="0" y1="0" x2="110" y2="0" stroke="#475569" stroke-width="1.2"/>
+              <line x1="0" y1="24" x2="110" y2="24" stroke="#475569" stroke-width="1.2"/>
+              <text x="55" y="12" class="node-text" style="font-size:10px; font-weight:600;">D3: Orders DB</text>
+            </g>
+
+            <!-- Orthogonal Flows (No Overlaps) -->
+            <!-- User -> Auth -->
+            <path d="M 130 175 L 200 175 L 200 102" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="165" y="167" class="edge-text" style="font-size:9px;">Credentials</text>
+
+            <!-- Auth -> D1 -->
+            <path d="M 232 70 L 580 70" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+
+            <!-- User -> Catalog -->
+            <path d="M 130 185 L 310 185 L 310 70 L 358 70" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="250" y="177" class="edge-text" style="font-size:9px;">Queries</text>
+
+            <!-- Catalog -> D2 (Read) -->
+            <path d="M 390 102 L 390 175" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+
+            <!-- User -> Cart -->
+            <path d="M 130 195 L 200 195 L 200 258" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="165" y="205" class="edge-text" style="font-size:9px;">Add/Edit</text>
+
+            <!-- User -> Orders -->
+            <path d="M 130 205 L 310 205 L 310 290 L 358 290" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="250" y="215" class="edge-text" style="font-size:9px;">Checkout</text>
+
+            <!-- Cart -> Orders -->
+            <path d="M 232 290 L 358 290" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+
+            <!-- Orders -> D3 (Write) -->
+            <path d="M 422 290 L 720 290" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+
+            <!-- Routine -> D3 -->
+            <path d="M 612 290 L 720 290" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+
+            <!-- Admin -> Catalog (Write) -->
+            <path d="M 730 185 L 510 185 L 510 70 L 422 70" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#dfd-arrow)" />
+            <text x="600" y="177" class="edge-text" style="font-size:9px;">Modify Items</text>
+          </svg>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- 5. ACTIVITY DIAGRAM -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">5. Activity Diagram</div>
+        <span class="card-tag">UML Event Flows (Strictly Horizontal)</span>
+      </div>
+      <div class="card-body" style="flex-direction:column; gap:2rem;">
+        
+        <!-- User Flow -->
+        <div style="width:100%; border-bottom:1px solid #f1f5f9; padding-bottom:1.5rem;">
+          <h3 style="font-size:0.95rem; color:#64748b; margin-bottom:1rem; text-transform:uppercase; font-weight:700;">User Path Flow</h3>
+          <svg width="860" height="150" viewBox="0 0 860 150" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="act-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#334155" />
+              </marker>
+            </defs>
+
+            <!-- Start Node (Solid Circle) -->
+            <circle cx="30" cy="50" r="10" fill="#0f172a" />
+            <path d="M 40 50 L 60 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 1. Login -->
+            <g transform="translate(60, 28)">
+              <rect x="0" y="0" width="80" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="40" y="22" class="node-text" style="font-size:11px;">User Login</text>
+            </g>
+            <path d="M 140 50 L 170 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 2. Browse -->
+            <g transform="translate(170, 28)">
+              <rect x="0" y="0" width="90" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="45" y="22" class="node-text" style="font-size:11px;">Browse Items</text>
+            </g>
+            <path d="M 260 50 L 290 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 3. Add to Cart -->
+            <g transform="translate(290, 28)">
+              <rect x="0" y="0" width="130" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="65" y="22" class="node-text" style="font-size:11px;">Add to Cart & Routine</text>
+            </g>
+            <path d="M 420 50 L 450 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 4. Location Gate Decision (Diamond) -->
+            <path d="M 470 30 L 490 50 L 470 70 L 450 50 Z" fill="#fff" stroke="#334155" stroke-width="1.5" />
+            
+            <path d="M 490 50 L 530 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+            <text x="510" y="42" class="edge-text" style="font-size:9px; font-weight:700;">Valid</text>
+
+            <!-- Reject Flow Loop (Orthogonal bend) -->
+            <path d="M 470 70 L 470 110 L 215 110 L 215 72" fill="none" stroke="#dc2626" stroke-width="1.5" marker-end="url(#act-arrow)" />
+            <text x="342" y="102" class="edge-text" style="fill:#dc2626; font-size:9px;">Invalid Location Radius (Reject)</text>
+
+            <!-- 5. Checkout -->
+            <g transform="translate(530, 28)">
+              <rect x="0" y="0" width="100" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="50" y="22" class="node-text" style="font-size:11px;">Checkout & Pay</text>
+            </g>
+            <path d="M 630 50 L 660 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 6. Confirmation -->
+            <g transform="translate(660, 28)">
+              <rect x="0" y="0" width="110" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="55" y="22" class="node-text" style="font-size:11px;">Success / Receipt</text>
+            </g>
+            <path d="M 770 50 L 800 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- End Node (Double Circle) -->
+            <circle cx="810" cy="50" r="12" fill="none" stroke="#0f172a" stroke-width="1.5" />
+            <circle cx="810" cy="50" r="8" fill="#0f172a" />
+          </svg>
+        </div>
+
+        <!-- Admin Flow -->
+        <div style="width:100%;">
+          <h3 style="font-size:0.95rem; color:#64748b; margin-bottom:1rem; text-transform:uppercase; font-weight:700;">Admin Path Flow</h3>
+          <svg width="860" height="100" viewBox="0 0 860 100" xmlns="http://www.w3.org/2000/svg">
+            <!-- Start Node (Solid Circle) -->
+            <circle cx="30" cy="50" r="10" fill="#0f172a" />
+            <path d="M 40 50 L 70 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 1. Admin Login -->
+            <g transform="translate(70, 28)">
+              <rect x="0" y="0" width="100" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="50" y="22" class="node-text" style="font-size:11px;">Admin Authed</text>
+            </g>
+            <path d="M 170 50 L 200 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 2. Admin Dashboard -->
+            <g transform="translate(200, 28)">
+              <rect x="0" y="0" width="100" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="50" y="22" class="node-text" style="font-size:11px;">View Analytics</text>
+            </g>
+            <path d="M 300 50 L 330 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 3. Manage Catalog -->
+            <g transform="translate(330, 28)">
+              <rect x="0" y="0" width="120" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="60" y="22" class="node-text" style="font-size:11px;">Manage Products</text>
+            </g>
+            <path d="M 450 50 L 480 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 4. Order Management -->
+            <g transform="translate(480, 28)">
+              <rect x="0" y="0" width="110" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="55" y="22" class="node-text" style="font-size:11px;">Process Orders</text>
+            </g>
+            <path d="M 590 50 L 620 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- 5. Update Order Status -->
+            <g transform="translate(620, 28)">
+              <rect x="0" y="0" width="110" height="44" rx="10" ry="10" fill="#f8fafc" stroke="#334155" stroke-width="1.5" />
+              <text x="55" y="22" class="node-text" style="font-size:11px;">Update Status</text>
+            </g>
+            <path d="M 730 50 L 770 50" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#act-arrow)" />
+
+            <!-- End Node (Double Circle) -->
+            <circle cx="780" cy="50" r="12" fill="none" stroke="#0f172a" stroke-width="1.5" />
+            <circle cx="780" cy="50" r="8" fill="#0f172a" />
+          </svg>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- 6. SEQUENCE DIAGRAM -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">6. Sequence Diagram (Place Order Flow)</div>
+        <span class="card-tag">UML Timeline Model</span>
+      </div>
+      <div class="card-body">
+        <svg width="860" height="420" viewBox="0 0 860 420" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="seq-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#334155" />
+            </marker>
+            <marker id="seq-return" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#64748b" />
+            </marker>
+          </defs>
+
+          <!-- Lifelines headers -->
+          <!-- User -->
+          <rect x="50" y="20" width="100" height="30" rx="4" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
+          <text x="100" y="35" class="node-text" style="font-weight:700;">User Client</text>
+          <line x1="100" y1="50" x2="100" y2="390" stroke="#94a3b8" stroke-dasharray="4,4" />
+
+          <!-- Frontend UI -->
+          <rect x="250" y="20" width="110" height="30" rx="4" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+          <text x="305" y="35" class="node-text" style="font-weight:700; fill:#1d4ed8;">Frontend (React)</text>
+          <line x1="305" y1="50" x2="305" y2="390" stroke="#94a3b8" stroke-dasharray="4,4" />
+
+          <!-- Backend API -->
+          <rect x="470" y="20" width="120" height="30" rx="4" fill="#fcfcfc" stroke="#475569" stroke-width="1.5" />
+          <text x="530" y="35" class="node-text" style="font-weight:700;">Backend API</text>
+          <line x1="530" y1="50" x2="530" y2="390" stroke="#94a3b8" stroke-dasharray="4,4" />
+
+          <!-- MongoDB Database -->
+          <rect x="700" y="20" width="110" height="30" rx="4" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5" />
+          <text x="755" y="35" class="node-text" style="font-weight:700; fill:#7e22ce;">MongoDB</text>
+          <line x1="755" y1="50" x2="755" y2="390" stroke="#94a3b8" stroke-dasharray="4,4" />
+
+          <!-- Activation Bars -->
+          <rect x="96" y="80" width="8" height="280" fill="#e2e8f0" stroke="#475569" stroke-width="0.75" />
+          <rect x="301" y="80" width="8" height="260" fill="#dbeafe" stroke="#2563eb" stroke-width="0.75" />
+          <rect x="526" y="120" width="8" height="180" fill="#e2e8f0" stroke="#475569" stroke-width="0.75" />
+          <rect x="751" y="160" width="8" height="100" fill="#f3e8ff" stroke="#7e22ce" stroke-width="0.75" />
+
+          <!-- Messaging Sequences -->
+          <!-- 1. Click Checkout -->
+          <path d="M 104 95 L 301 95" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#seq-arrow)" />
+          <text x="200" y="88" class="edge-text" style="font-weight:600;">1. Submit Order Action</text>
+
+          <!-- 2. API Call -->
+          <path d="M 309 135 L 526 135" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#seq-arrow)" />
+          <text x="415" y="128" class="edge-text" style="font-weight:600;">2. POST /api/orders (Address, Items)</text>
+
+          <!-- 3. DB Transaction -->
+          <path d="M 534 175 L 751 175" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#seq-arrow)" />
+          <text x="640" y="168" class="edge-text" style="font-weight:600; fill:#7e22ce;">3. Atomic Stock check & Write</text>
+
+          <!-- 4. DB Success -->
+          <path d="M 751 225 L 534 225" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,4" marker-end="url(#seq-return)" />
+          <text x="640" y="218" class="edge-text" style="fill:#64748b;">4. Document Saved & Stock Decreased</text>
+
+          <!-- 5. Return Response -->
+          <path d="M 526 275 L 309 275" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,4" marker-end="url(#seq-return)" />
+          <text x="415" y="268" class="edge-text" style="fill:#64748b;">5. Order Details (201 Created)</text>
+
+          <!-- 6. UI Toast Confirmation -->
+          <path d="M 301 315 L 104 315" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#seq-return)" />
+          <text x="200" y="308" class="edge-text" style="fill:#1d4ed8; font-weight:600;">6. Show 'Order Placed Successfully'</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- 7. COMPONENT DIAGRAM -->
+    <div class="diagram-card">
+      <div class="card-header">
+        <div class="card-title">7. Component Diagram (Frontend React Structure)</div>
+        <span class="card-tag">UML Component Layout</span>
+      </div>
+      <div class="card-body">
+        <svg width="860" height="480" viewBox="0 0 860 480" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <g id="comp-symbol">
+              <rect x="0" y="0" width="16" height="12" fill="#fff" stroke="#475569" stroke-width="1"/>
+              <rect x="-4" y="2" width="8" height="3" fill="#fff" stroke="#475569" stroke-width="1"/>
+              <rect x="-4" y="7" width="8" height="3" fill="#fff" stroke="#475569" stroke-width="1"/>
+            </g>
+          </defs>
+
+          <!-- Main App.jsx Box -->
+          <g transform="translate(340, 20)" filter="url(#shadow)">
+            <rect x="0" y="0" width="180" height="50" rx="4" class="node-rect" style="fill:#f8fafc; stroke-width:2; stroke:#334155;" />
+            <text x="90" y="25" class="node-text node-text-title">App.jsx (Main)</text>
+            <use href="#comp-symbol" x="155" y="10" />
+          </g>
+
+          <!-- Context Layer Group -->
+          <g transform="translate(30, 95)">
+            <rect x="0" y="0" width="220" height="230" class="group-box" style="stroke:#c084fc; fill:#faf5ff; fill-opacity:0.2;" />
+            <text x="110" y="-8" class="node-text node-text-small" style="font-weight:700; fill:#a855f7;">CONTEXT LAYER</text>
+
+            <g transform="translate(20, 20)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="40" rx="4" class="node-rect-db" />
+              <text x="90" y="20" class="node-text">AuthContext.jsx</text>
+            </g>
+
+            <g transform="translate(20, 85)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="40" rx="4" class="node-rect-db" />
+              <text x="90" y="20" class="node-text">CartContext.jsx</text>
+            </g>
+
+            <g transform="translate(20, 150)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="40" rx="4" class="node-rect-db" />
+              <text x="90" y="20" class="node-text">ToastContext.jsx</text>
+            </g>
+          </g>
+
+          <!-- Page Components Group -->
+          <g transform="translate(290, 95)">
+            <rect x="0" y="0" width="280" height="340" class="group-box" style="stroke:#60a5fa; fill:#eff6ff; fill-opacity:0.2;" />
+            <text x="140" y="-8" class="node-text node-text-small" style="font-weight:700; fill:#3b82f6;">PAGES TIER</text>
+
+            <g transform="translate(20, 20)" filter="url(#shadow)">
+              <rect x="0" y="0" width="240" height="40" rx="4" class="node-rect-blue" />
+              <text x="120" y="20" class="node-text">Home.jsx (Showcase & Routine)</text>
+              <use href="#comp-symbol" x="215" y="10" />
+            </g>
+
+            <g transform="translate(20, 85)" filter="url(#shadow)">
+              <rect x="0" y="0" width="240" height="40" rx="4" class="node-rect-blue" />
+              <text x="120" y="20" class="node-text">BrowseProducts.jsx (Catalog grid)</text>
+              <use href="#comp-symbol" x="215" y="10" />
+            </g>
+
+            <g transform="translate(20, 150)" filter="url(#shadow)">
+              <rect x="0" y="0" width="240" height="40" rx="4" class="node-rect-blue" />
+              <text x="120" y="20" class="node-text">Cart.jsx & Checkout.jsx (Map pin)</text>
+              <use href="#comp-symbol" x="215" y="10" />
+            </g>
+
+            <g transform="translate(20, 215)" filter="url(#shadow)">
+              <rect x="0" y="0" width="240" height="40" rx="4" class="node-rect-blue" />
+              <text x="120" y="20" class="node-text">RoutineCart.jsx (Scheduled lists)</text>
+              <use href="#comp-symbol" x="215" y="10" />
+            </g>
+
+            <g transform="translate(20, 280)" filter="url(#shadow)">
+              <rect x="0" y="0" width="240" height="40" rx="4" class="node-rect-blue" />
+              <text x="120" y="20" class="node-text">AdminDashboard.jsx (Replenish)</text>
+              <use href="#comp-symbol" x="215" y="10" />
+            </g>
+          </g>
+
+          <!-- UI Components Group -->
+          <g transform="translate(610, 95)">
+            <rect x="0" y="0" width="220" height="230" class="group-box" style="stroke:#cbd5e1; fill:#f8fafc; fill-opacity:0.2;" />
+            <text x="110" y="-8" class="node-text node-text-small" style="font-weight:700; fill:#64748b;">SHARED INTERFACE UI</text>
+
+            <g transform="translate(20, 20)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="35" rx="4" class="node-rect" />
+              <text x="90" y="17" class="node-text" style="font-size:11px;">Navbar.jsx</text>
+            </g>
+
+            <g transform="translate(20, 75)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="35" rx="4" class="node-rect" />
+              <text x="90" y="17" class="node-text" style="font-size:11px;">ProductCard.jsx</text>
+            </g>
+
+            <g transform="translate(20, 130)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="35" rx="4" class="node-rect" />
+              <text x="90" y="17" class="node-text" style="font-size:11px;">QuantityStepper.jsx</text>
+            </g>
+
+            <g transform="translate(20, 185)" filter="url(#shadow)">
+              <rect x="0" y="0" width="180" height="35" rx="4" class="node-rect" />
+              <text x="90" y="17" class="node-text" style="font-size:11px;">CategoryCarousel.jsx</text>
+            </g>
+          </g>
+
+          <!-- Shared hooks and helpers at the bottom -->
+          <g transform="translate(30, 360)" filter="url(#shadow)">
+            <rect x="0" y="0" width="220" height="70" class="node-rect-green" style="fill:#f0fdf4; stroke:#15803d;" />
+            <text x="110" y="16" class="node-text node-text-title" style="fill:#166534; font-size:12px;">Shared Custom Hooks</text>
+            <text x="110" y="38" class="node-text node-text-small" style="fill:#15803d;">useOutsideClick.js</text>
+            <text x="110" y="54" class="node-text node-text-small" style="fill:#15803d;">useProductCatalog.js</text>
+          </g>
+
+          <g transform="translate(610, 360)" filter="url(#shadow)">
+            <rect x="0" y="0" width="220" height="70" class="node-rect-green" style="fill:#f0fdf4; stroke:#15803d;" />
+            <text x="110" y="16" class="node-text node-text-title" style="fill:#166534; font-size:12px;">Shared Map Utility</text>
+            <text x="110" y="45" class="node-text node-text-small" style="fill:#15803d;">locationHelper.js (OSM API)</text>
+          </g>
+
+          <!-- Assembly Linkages (Arrows) -->
+          <!-- App -> Pages Group -->
+          <path d="M 430 70 L 430 95" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+          
+          <!-- Context -> Pages Group -->
+          <path d="M 250 210 L 290 210" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+
+          <!-- UI Components -> Pages Group -->
+          <path d="M 610 210 L 570 210" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)" />
+        </svg>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    function toggleViewWidth() {
+      const grid = document.getElementById('dashboardGrid');
+      if (grid.style.maxWidth === 'none') {
+        grid.style.maxWidth = '1200px';
+      } else {
+        grid.style.maxWidth = 'none';
+      }
+    }
+  </script>
+</body>
+</html>
